@@ -1,0 +1,3227 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>Evidencija dolazaka i Notepad raspored</title>
+  <!-- Tailwind CSS za responzivni izgled i tamni dizajn -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* Postavke fonta, dodirnog odziva i sprječavanja horizontalnog pomaka */
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Veliki interaktivni checkbox za odrađene dolaske i prebacivanje u povijest */
+    .done-checkbox {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 1.5rem;
+      height: 1.5rem;
+      min-width: 1.5rem;
+      min-height: 1.5rem;
+      border-radius: 0.45rem;
+      border: 2px solid #475569;
+      background-color: #090d16;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .done-checkbox:active {
+      transform: scale(0.94);
+    }
+
+    .done-checkbox:checked {
+      background-color: #10b981;
+      border-color: #10b981;
+    }
+
+    .done-checkbox:checked::after {
+      content: "";
+      width: 0.42rem;
+      height: 0.78rem;
+      border: solid #022c22;
+      border-width: 0 2.5px 2.5px 0;
+      transform: rotate(45deg) translate(-0.5px, -0.5px);
+    }
+
+    .done-checkbox:focus-visible {
+      outline: 2px solid #34d399;
+      outline-offset: 2px;
+    }
+
+    /* Vizualni puls za hitno crveno upozorenje */
+    @keyframes criticalAlarmPulse {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.48);
+      }
+      50% {
+        box-shadow: 0 0 0 11px rgba(244, 63, 94, 0);
+      }
+    }
+
+    .critical-alarm-box {
+      animation: criticalAlarmPulse 2s infinite;
+    }
+
+    /* Prilagođena traka za vodoravno pomicanje tabova pacijenata */
+    .horizontal-scroll::-webkit-scrollbar {
+      height: 6px;
+    }
+
+    .horizontal-scroll::-webkit-scrollbar-track {
+      background: #090d16;
+      border-radius: 9999px;
+    }
+
+    .horizontal-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <!-- Statusna obavijest na dnu ekrana (umjesto alert()) -->
+  <div
+    id="toastBox"
+    role="status"
+    aria-live="polite"
+    class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 hidden sm:max-w-lg rounded-2xl border border-emerald-500/50 bg-slate-900/95 px-4 py-3 text-sm font-medium text-emerald-200 shadow-2xl"
+  ></div>
+
+  <!-- Modal za izravno lijepljenje JSON teksta i dijagnostiku -->
+  <div
+    id="pasteJsonModal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="pasteJsonTitle"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto"
+  >
+    <div class="w-full max-w-2xl rounded-3xl bg-slate-900 border-2 border-slate-700 shadow-2xl overflow-hidden my-auto">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div>
+          <p class="text-xs font-extrabold uppercase tracking-wider text-sky-300">
+            Rezervni uvoz podataka (iPhone / Safari / Bilo koji JSON)
+          </p>
+          <h2 id="pasteJsonTitle" class="text-lg font-extrabold text-white">
+            Zalijepi JSON sadržaj
+          </h2>
+        </div>
+        <button
+          id="closePasteJsonBtn"
+          type="button"
+          class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200 transition cursor-pointer"
+        >
+          Zatvori ✕
+        </button>
+      </div>
+
+      <div class="p-4 sm:p-6 space-y-3">
+        <p class="text-xs sm:text-sm text-slate-300">
+          Zalijepi svoj <span class="font-mono-code text-sky-300">.json</span> objekt, niz <span class="font-mono-code text-sky-300">[...]</span> ili bilo koji strukturirani zapis pacijenata i termina:
+        </p>
+        <textarea
+          id="pasteJsonTextarea"
+          rows="8"
+          placeholder='{"patients": [{"name": "Jela Sekulić", "limit": 30}], "appointments": []}'
+          class="w-full rounded-xl bg-slate-950 border border-slate-700 p-3 text-xs font-mono-code text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 resize-y"
+        ></textarea>
+
+        <!-- Poruka dijagnostike i brzi oporavak ako JSON ima grešku ili nedostaju podaci -->
+        <div
+          id="jsonDiagnosticBox"
+          class="hidden rounded-2xl border border-rose-500/50 bg-rose-950/40 p-3.5 space-y-2.5 text-xs text-rose-100"
+        >
+          <p id="jsonDiagnosticMessage" class="font-bold text-rose-200"></p>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              id="quickFixAndLoadSampleBtn"
+              type="button"
+              class="rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-3.5 py-2 text-xs transition cursor-pointer"
+            >
+              Popravi sintaksu / Učitaj primjer JSON
+            </button>
+            <button
+              id="loadInitialPatientsFromModalBtn"
+              type="button"
+              class="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-3.5 py-2 text-xs transition cursor-pointer"
+            >
+              Učitaj početne pacijente
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-950/80 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <button
+          id="fillSampleJsonBtn"
+          type="button"
+          class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2 text-xs font-semibold text-sky-200 transition cursor-pointer"
+        >
+          Ubaci valjani JSON primjer
+        </button>
+
+        <div class="flex items-center gap-2">
+          <button
+            id="cancelPasteJsonBtn"
+            type="button"
+            class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300 transition cursor-pointer"
+          >
+            Odustani
+          </button>
+          <button
+            id="applyPasteJsonBtn"
+            type="button"
+            class="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2 text-xs sm:text-sm transition cursor-pointer"
+          >
+            Učitaj JSON tekst
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pop-up modal obavijesti -->
+  <div
+    id="alertsPopupModal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popupTitleHeading"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto"
+  >
+    <div class="w-full max-w-2xl rounded-3xl bg-slate-900 border-2 border-slate-700 shadow-2xl overflow-hidden my-auto">
+      <div id="popupHeaderBanner" class="px-5 py-4 sm:px-6 sm:py-5 border-b border-slate-800 flex items-start justify-between gap-4">
+        <div class="space-y-1">
+          <p id="popupBadgeText" class="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+            Automatske obavijesti
+          </p>
+          <h2 id="popupTitleHeading" class="text-lg sm:text-2xl font-extrabold text-white">
+            Obavijesti o dolascima i uputnicama
+          </h2>
+        </div>
+        <button
+          id="closePopupBtn"
+          type="button"
+          class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs sm:text-sm font-bold text-slate-200 transition cursor-pointer shrink-0"
+        >
+          Zatvori ✕
+        </button>
+      </div>
+
+      <div id="popupAlertsBody" class="p-4 sm:p-6 space-y-3 max-h-[62vh] overflow-y-auto"></div>
+
+      <div class="px-5 py-3.5 sm:px-6 bg-slate-950/80 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <button
+          id="mutePopup24hBtn"
+          type="button"
+          class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-300 transition cursor-pointer"
+        >
+          Sakrij pop-up na 24h
+        </button>
+        <button
+          id="acknowledgePopupBtn"
+          type="button"
+          class="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2 text-xs sm:text-sm transition cursor-pointer"
+        >
+          U redu
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-7 space-y-5 sm:space-y-6">
+    <!-- Zaglavlje s glavnim akcijama -->
+    <header class="rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-6 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+      <div class="space-y-1">
+        <div class="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-3 py-0.5 text-xs font-semibold text-emerald-300">
+          Samostalna aplikacija · Lokalna pohrana (localStorage)
+        </div>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+          Evidencija dolazaka i Notepad raspored
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-400">
+          Notepad i tjedni raspored (pon–ned), interaktivni checkboxovi, zasebni tabovi po pacijentu, povijest završenih i nove ture terapija.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          id="openPopupManuallyBtn"
+          type="button"
+          class="rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold px-3.5 py-2.5 text-xs sm:text-sm transition cursor-pointer"
+        >
+          Pop-up obavijesti (<span id="headerAlertsBadgeCount">0</span>)
+        </button>
+
+        <button
+          id="headerSeedPatientsBtn"
+          type="button"
+          class="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-3.5 py-2.5 text-xs sm:text-sm transition cursor-pointer"
+        >
+          Učitaj početne pacijente
+        </button>
+
+        <button
+          id="exportJsonBtn"
+          type="button"
+          class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-100 transition cursor-pointer"
+        >
+          Izvoz JSON
+        </button>
+
+        <!-- Bez restriktivnog accept atributa radi pune kompatibilnosti s iOS/Safari datotekama -->
+        <label
+          for="importJsonInput"
+          class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-100 transition cursor-pointer"
+        >
+          Uvoz JSON
+        </label>
+        <input id="importJsonInput" type="file" class="hidden" />
+
+        <button
+          id="openPasteJsonBtn"
+          type="button"
+          class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-sky-200 transition cursor-pointer"
+        >
+          Zalijepi JSON
+        </button>
+      </div>
+    </header>
+
+    <!-- Traka brze dijagnostike / oporavka za JSON ako zatreba -->
+    <div
+      id="topJsonRecoveryBanner"
+      class="hidden rounded-2xl border border-amber-500/50 bg-amber-950/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+    >
+      <div class="space-y-0.5 text-xs sm:text-sm text-amber-100">
+        <p id="topJsonRecoveryMessage" class="font-bold"></p>
+        <p class="text-xs text-amber-200/80">
+          Možeš otvoriti okvir za lijepljenje JSON-a, pokušati automatski popravak sintakse ili učitati početne pacijente.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <button
+          id="bannerOpenPasteBtn"
+          type="button"
+          class="rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold px-3.5 py-2 text-xs transition cursor-pointer"
+        >
+          Zalijepi JSON
+        </button>
+        <button
+          id="bannerQuickSampleBtn"
+          type="button"
+          class="rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-3.5 py-2 text-xs transition cursor-pointer"
+        >
+          Popravi / Primjer JSON
+        </button>
+        <button
+          id="bannerLoadInitialBtn"
+          type="button"
+          class="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-3.5 py-2 text-xs transition cursor-pointer"
+        >
+          Učitaj početne pacijente
+        </button>
+      </div>
+    </div>
+
+    <!-- Sekcija: Napomene i upozorenja -->
+    <section
+      id="alertsSectionCard"
+      aria-labelledby="alertsSectionHeading"
+      class="rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-6 space-y-4"
+    >
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="alertsSectionHeading" class="text-lg sm:text-xl font-bold text-white">
+              Napomene i upozorenja
+            </h2>
+            <span class="rounded-full bg-amber-500/15 border border-amber-400/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+              Dolasci: ≤ 10 preostalih
+            </span>
+            <span class="rounded-full bg-sky-500/15 border border-sky-400/40 px-2.5 py-0.5 text-[11px] font-bold text-sky-300">
+              Uputnica izdana: 30 dana prije
+            </span>
+            <span class="rounded-full bg-rose-500/20 border border-rose-500/50 px-2.5 py-0.5 text-[11px] font-extrabold text-rose-300">
+              Završetak / istek: checkbox za slanje u Povijest
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-400">
+            Upozorava čim preostane 10 ili manje dolazaka i 30 dana prije datuma Uputnica izdana. Kod crvenog upozorenja označi checkbox za slanje u Povijest.
+          </p>
+        </div>
+
+        <button
+          id="triggerPopupNowBtn"
+          type="button"
+          class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2 text-xs font-bold text-amber-200 transition cursor-pointer shrink-0 self-start lg:self-center"
+        >
+          Otvori pop-up
+        </button>
+      </div>
+
+      <div id="alertsListContainer" class="space-y-2.5"></div>
+    </section>
+
+    <!-- Brza statistika -->
+    <section aria-label="Sažetak evidencije" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 sm:p-4">
+        <p class="text-xs text-slate-400">Aktivni pacijenti</p>
+        <p id="statPatientsCount" class="text-2xl font-extrabold text-white mt-1">0</p>
+      </div>
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 sm:p-4">
+        <p class="text-xs text-slate-400">Svi upisani termini</p>
+        <p id="statTotalAppointments" class="text-2xl font-extrabold text-sky-300 mt-1">0</p>
+      </div>
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 sm:p-4">
+        <p class="text-xs text-slate-400">Odrađeni dolasci</p>
+        <p id="statDoneAppointments" class="text-2xl font-extrabold text-emerald-400 mt-1">0</p>
+      </div>
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 sm:p-4">
+        <p class="text-xs text-slate-400">U povijesti završenih</p>
+        <p id="statHistoryCount" class="text-2xl font-extrabold text-rose-300 mt-1">0</p>
+      </div>
+    </section>
+
+    <!-- Glavni radni grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+      <!-- Lijevi stupac: Notepad / Tjedni unos -->
+      <div class="lg:col-span-6 space-y-5 sm:space-y-6">
+        <section
+          aria-labelledby="notepadSectionHeading"
+          class="rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-6 space-y-4"
+        >
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+            <div>
+              <h2 id="notepadSectionHeading" class="text-lg font-bold text-white">
+                Notepad i tjedni raspored
+              </h2>
+              <p class="text-xs sm:text-sm text-slate-400">
+                Slobodan tekst (<span class="font-mono-code text-slate-300"># 10.12.2026</span>, <span class="font-mono-code text-slate-300">8 ozbolt</span>, <span class="font-mono-code text-slate-300">11 ~~Mario Jelusi~~</span>) ili tjedni raspored po danima.
+              </p>
+            </div>
+
+            <div class="inline-flex items-center gap-1 rounded-xl bg-slate-950 border border-slate-800 p-1 self-start">
+              <button
+                id="modeNotepadBtn"
+                type="button"
+                class="rounded-lg bg-emerald-500 text-slate-950 font-bold px-3 py-1.5 text-xs transition cursor-pointer"
+              >
+                Notepad tekst
+              </button>
+              <button
+                id="modeWeeklyBtn"
+                type="button"
+                class="rounded-lg text-slate-300 hover:text-white font-semibold px-3 py-1.5 text-xs transition cursor-pointer"
+              >
+                Tjedni unos (pon–ned)
+              </button>
+            </div>
+          </div>
+
+          <!-- Panel 1: Notepad tekst -->
+          <div id="notepadPanel" class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="notepadBaseDateInput" class="block text-xs font-semibold text-slate-300 mb-1">
+                  Polazni datum / ponedjeljak tjedna
+                </label>
+                <input
+                  id="notepadBaseDateInput"
+                  type="text"
+                  placeholder="DD.MM.YYYY"
+                  class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-mono-code text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div class="flex items-end gap-2">
+                <button
+                  id="insertExampleBtn"
+                  type="button"
+                  class="flex-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-200 transition cursor-pointer"
+                >
+                  Ubaci primjer
+                </button>
+                <button
+                  id="clearNotepadBtn"
+                  type="button"
+                  class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-300 transition cursor-pointer"
+                >
+                  Očisti
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label for="notepadTextarea" class="block text-xs font-semibold text-slate-300 mb-1">
+                Sadržaj Notepad rasporeda
+              </label>
+              <textarea
+                id="notepadTextarea"
+                rows="11"
+                placeholder="# 10.12.2026&#10;8 ozbolt&#10;8.30 miksik&#10;11 ~~Mario Jelusi~~&#10;&#10;PETAK&#10;10.20 ~~Antonia Starcevic~~&#10;3.15 Jela Sekulic"
+                class="w-full rounded-xl bg-slate-950 border border-slate-700 p-3.5 text-sm font-mono-code text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 resize-y"
+              ></textarea>
+            </div>
+
+            <div class="flex items-center justify-end">
+              <button
+                id="applyNotepadBtn"
+                type="button"
+                class="w-full sm:w-auto rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-3 text-sm transition cursor-pointer"
+              >
+                Spremi / Primijeni u raspored
+              </button>
+            </div>
+          </div>
+
+          <!-- Panel 2: Tjedni unos (pon–ned) -->
+          <div id="weeklyPanel" class="hidden space-y-4">
+            <div class="flex flex-wrap items-end justify-between gap-3 rounded-xl bg-slate-950 border border-slate-800 p-3">
+              <div>
+                <label for="weekMondayInput" class="block text-xs font-semibold text-slate-300 mb-1">
+                  Ponedjeljak tjedna (DD.MM.YYYY)
+                </label>
+                <div class="flex items-center gap-2">
+                  <input
+                    id="weekMondayInput"
+                    type="text"
+                    class="w-36 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm font-mono-code text-white focus:outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    id="prevWeekBtn"
+                    type="button"
+                    class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200 transition cursor-pointer"
+                  >
+                    -7d
+                  </button>
+                  <button
+                    id="nextWeekBtn"
+                    type="button"
+                    class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200 transition cursor-pointer"
+                  >
+                    +7d
+                  </button>
+                </div>
+              </div>
+
+              <button
+                id="applyWeeklyBtn"
+                type="button"
+                class="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2.5 text-xs sm:text-sm transition cursor-pointer"
+              >
+                Spremi / Primijeni u raspored
+              </button>
+            </div>
+
+            <div id="weeklyDaysContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Desni stupac: Raspored po datumima s interaktivnim checkboxovima -->
+      <section
+        aria-labelledby="scheduleSectionHeading"
+        class="lg:col-span-6 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-6 space-y-4"
+      >
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div>
+            <h2 id="scheduleSectionHeading" class="text-lg font-bold text-white">
+              Raspored po datumima
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-400">
+              Označi checkbox za odrađeni dolazak — stanje po pacijentu i upozorenja ažuriraju se odmah.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select
+              id="scheduleDateFilter"
+              aria-label="Filtriraj po datumu"
+              class="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+            >
+              <option value="all">Svi datumi</option>
+            </select>
+
+            <input
+              id="scheduleSearchInput"
+              type="text"
+              placeholder="Pretraži ime ili datum..."
+              class="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
+
+        <div id="scheduleByDateContainer" class="space-y-4"></div>
+      </section>
+    </div>
+
+    <!-- Sekcija: Zasebni tab za svakog aktivnog pacijenta posebno -->
+    <section
+      aria-labelledby="patientTabsHeading"
+      class="rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-6 space-y-5"
+    >
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+        <div>
+          <h2 id="patientTabsHeading" class="text-lg sm:text-xl font-bold text-white">
+            Pacijenti — zasebni tab po osobi
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-400">
+            Svaki aktivan pacijent ima svoj tab s odrađenim dolascima, preostalim limitom, datumom Uputnica izdana i pregledom termina.
+          </p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <input
+            id="patientTabFilterInput"
+            type="text"
+            placeholder="Filtriraj tabove po imenu..."
+            class="rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+          />
+
+          <button
+            id="toggleAddPatientFormBtn"
+            type="button"
+            class="rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold px-3.5 py-2 text-xs sm:text-sm transition cursor-pointer shrink-0"
+          >
+            + Novi pacijent
+          </button>
+        </div>
+      </div>
+
+      <!-- Forma za dodavanje novog pacijenta -->
+      <form
+        id="newPatientForm"
+        class="hidden rounded-2xl bg-slate-950 border border-slate-800 p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+      >
+        <div class="sm:col-span-5">
+          <label for="newPatientNameInput" class="block text-xs font-semibold text-slate-300 mb-1">
+            Ime i prezime pacijenta
+          </label>
+          <input
+            id="newPatientNameInput"
+            type="text"
+            required
+            placeholder="npr. Ivan Horvat"
+            class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+          />
+        </div>
+        <div class="sm:col-span-3">
+          <label for="newPatientLimitInput" class="block text-xs font-semibold text-slate-300 mb-1">
+            Limit dolazaka
+          </label>
+          <input
+            id="newPatientLimitInput"
+            type="number"
+            min="1"
+            max="500"
+            value="45"
+            required
+            class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <label for="newPatientExpiryInput" class="block text-xs font-semibold text-slate-300 mb-1">
+            Uputnica izdana
+          </label>
+          <input
+            id="newPatientExpiryInput"
+            type="text"
+            value="01.04.2027"
+            required
+            class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm font-mono-code text-white focus:outline-none focus:border-emerald-500"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <button
+            type="submit"
+            class="w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-4 py-2 text-sm transition cursor-pointer"
+          >
+            Dodaj
+          </button>
+        </div>
+      </form>
+
+      <!-- Traka tabova pacijenata -->
+      <div
+        id="patientTabsBar"
+        role="tablist"
+        aria-label="Tabovi pacijenata"
+        class="horizontal-scroll flex items-center gap-2 overflow-x-auto pb-2"
+      ></div>
+
+      <!-- Sadržaj odabranog taba -->
+      <div id="activePatientTabPanel" role="tabpanel" class="min-h-[200px]"></div>
+    </section>
+
+    <!-- Sekcija: Povijest završenih pacijenata -->
+    <section
+      id="historySectionCard"
+      aria-labelledby="historySectionHeading"
+      class="rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-6 space-y-4"
+    >
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="historySectionHeading" class="text-lg sm:text-xl font-bold text-white">
+              Povijest završenih pacijenata
+            </h2>
+            <span
+              id="historyBadgeCount"
+              class="rounded-full bg-rose-500/20 border border-rose-500/40 px-2.5 py-0.5 text-xs font-extrabold text-rose-200"
+            >
+              0
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-400">
+            Završeni ciklusi ostaju trajno spremljeni ovdje. Klikni <strong class="text-emerald-300">+ Nova tura terapija</strong> za pokretanje novog ciklusa bez vraćanja starog iz povijesti.
+          </p>
+        </div>
+
+        <input
+          id="historySearchInput"
+          type="text"
+          placeholder="Pretraži povijest..."
+          class="rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+        />
+      </div>
+
+      <!-- Inline forma za pokretanje nove ture terapija iz Povijesti -->
+      <form
+        id="newCycleForm"
+        class="hidden rounded-2xl bg-slate-950 border-2 border-emerald-500/50 p-4 sm:p-5 space-y-4 shadow-2xl"
+      >
+        <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+          <div>
+            <p class="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+              Novi ciklus · Stari ciklus ostaje u povijesti
+            </p>
+            <h3 id="newCycleHeading" class="text-base sm:text-lg font-extrabold text-white mt-0.5">
+              Pokreni novu turu terapija
+            </h3>
+          </div>
+          <button
+            id="cancelNewCycleBtn"
+            type="button"
+            class="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300 transition cursor-pointer"
+          >
+            Odustani ✕
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-4">
+            <label for="newCyclePatientNameInput" class="block text-xs font-semibold text-slate-300 mb-1">
+              Ime i prezime pacijenta
+            </label>
+            <input
+              id="newCyclePatientNameInput"
+              type="text"
+              required
+              class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div class="sm:col-span-3">
+            <label for="newCycleTourLabelInput" class="block text-xs font-semibold text-slate-300 mb-1">
+              Oznaka ture
+            </label>
+            <input
+              id="newCycleTourLabelInput"
+              type="text"
+              placeholder="npr. Tura 2"
+              class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-emerald-200 focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div class="sm:col-span-2">
+            <label for="newCycleLimitInput" class="block text-xs font-semibold text-slate-300 mb-1">
+              Novi limit dolazaka
+            </label>
+            <input
+              id="newCycleLimitInput"
+              type="number"
+              min="1"
+              max="500"
+              value="45"
+              required
+              class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div class="sm:col-span-3">
+            <label for="newCycleExpiryInput" class="block text-xs font-semibold text-slate-300 mb-1">
+              Uputnica izdana
+            </label>
+            <input
+              id="newCycleExpiryInput"
+              type="text"
+              required
+              placeholder="DD.MM.YYYY"
+              class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm font-mono-code text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <p class="text-xs text-slate-400">
+            Prethodni ciklus i njegovi odrađeni dolasci ostaju sačuvani u Povijesti, a novi ciklus kreće od 0 dolazaka.
+          </p>
+          <button
+            type="submit"
+            class="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-2.5 text-xs sm:text-sm transition cursor-pointer"
+          >
+            Pokreni novu turu
+          </button>
+        </div>
+      </form>
+
+      <div id="historyListContainer" class="space-y-2.5"></div>
+    </section>
+  </div>
+
+  <script>
+    /**
+     * Glavni ključ lokalne pohrane i popis starijih ključeva radi kompatibilnosti.
+     */
+    const STORAGE_KEY = "evidencija_dolazaka_v4";
+    const LEGACY_KEYS = [
+      "evidencija_dolazaka_v3",
+      "evidencija_dolazaka_v2",
+      "dolasci_pacijenata_notepad_tabovi_v1",
+      "dolasci_pacijenata_v1"
+    ];
+
+    const DEFAULT_EXPIRY = "01.04.2027";
+    const VISIT_REMAINING_WARN_THRESHOLD = 10;
+    const VOUCHER_DAYS_BEFORE_THRESHOLD = 30;
+    const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+    const WEEKDAY_NAMES = [
+      "Ponedjeljak",
+      "Utorak",
+      "Srijeda",
+      "Četvrtak",
+      "Petak",
+      "Subota",
+      "Nedjelja"
+    ];
+
+    /**
+     * Početni katalog pacijenata.
+     */
+    const INITIAL_PATIENTS_CATALOG = [
+      { id: "preset-jela-sekulic", name: "Jela Sekulić", limit: 30, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-antonia-starcevic", name: "Antonia Starčević", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-mario-jelusic", name: "Mario Jelušić", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-luka-kerepcic", name: "Luka Kerepčić", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-manda-samardzija", name: "Manda Samardžija", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-marcho-del-vechio", name: "Marcho Del Vechio", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-marija-miksic", name: "Marija Mikšić", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-matej-pernar", name: "Matej Pernar", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-tomislava-ozbolt", name: "Tomislava Ožbolt", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-valentina-kovacevic", name: "Valentina Kovačević", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-corak", name: "Ćorak", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-pilon", name: "Pilon", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-sinovcevic", name: "Sinovčević", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-renka", name: "Renka", limit: 45, expiresAt: DEFAULT_EXPIRY },
+      { id: "preset-starcevic-d", name: "Starčević D", limit: 45, expiresAt: DEFAULT_EXPIRY }
+    ];
+
+    let hasShownSessionPopup = false;
+    let toastTimer = null;
+
+    /**
+     * Prikazuje statusnu poruku umjesto alert().
+     */
+    function showToast(message, isError = false) {
+      const box = document.getElementById("toastBox");
+      if (!box) return;
+      box.textContent = message;
+      box.className = isError
+        ? "fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 sm:max-w-lg rounded-2xl border border-rose-500/60 bg-slate-900/95 px-4 py-3 text-sm font-medium text-rose-200 shadow-2xl"
+        : "fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 sm:max-w-lg rounded-2xl border border-emerald-500/50 bg-slate-900/95 px-4 py-3 text-sm font-medium text-emerald-200 shadow-2xl";
+      box.classList.remove("hidden");
+
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.add("hidden");
+      }, 4200);
+    }
+
+    /**
+     * Otkriva dijagnostičku traku oporavka u zaglavlju i u modalu za lijepljenje JSON-a.
+     */
+    function showJsonRecoveryTools(detailMessage) {
+      const banner = document.getElementById("topJsonRecoveryBanner");
+      const msgEl = document.getElementById("topJsonRecoveryMessage");
+      if (banner && msgEl) {
+        msgEl.textContent = detailMessage;
+        banner.classList.remove("hidden");
+      }
+
+      const diagBox = document.getElementById("jsonDiagnosticBox");
+      const diagMsg = document.getElementById("jsonDiagnosticMessage");
+      if (diagBox && diagMsg) {
+        diagMsg.textContent = detailMessage;
+        diagBox.classList.remove("hidden");
+      }
+    }
+
+    function hideJsonRecoveryTools() {
+      document.getElementById("topJsonRecoveryBanner")?.classList.add("hidden");
+      document.getElementById("jsonDiagnosticBox")?.classList.add("hidden");
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    /**
+     * Normalizira tekst uključujući hrvatske dijakritike radi točnog usklađivanja imena i ključeva.
+     */
+    function normalizeText(str) {
+      if (!str) return "";
+      return String(str)
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "d")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function formatDateDDMMYYYY(dt) {
+      const dd = String(dt.getDate()).padStart(2, "0");
+      const mm = String(dt.getMonth() + 1).padStart(2, "0");
+      const yyyy = dt.getFullYear();
+      return `${dd}.${mm}.${yyyy}`;
+    }
+
+    function getTodayFormatted() {
+      return formatDateDDMMYYYY(new Date());
+    }
+
+    function getStartOfToday() {
+      const now = new Date();
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    }
+
+    function getCurrentMondayFormatted() {
+      const now = new Date();
+      const day = now.getDay();
+      const diff = day === 0 ? -6 : 1 - day;
+      const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
+      return formatDateDDMMYYYY(monday);
+    }
+
+    function parseDateInfo(dateStr) {
+      const clean = String(dateStr || "").trim();
+      const match = clean.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+      if (!match) {
+        return {
+          valid: false,
+          dateObj: null,
+          timestamp: Number.MAX_SAFE_INTEGER,
+          formatted: clean || getTodayFormatted()
+        };
+      }
+      const d = Number(match[1]);
+      const m = Number(match[2]);
+      const y = Number(match[3]);
+      const dt = new Date(y, m - 1, d);
+      const valid = dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+      const formatted = `${String(d).padStart(2, "0")}.${String(m).padStart(2, "0")}.${y}`;
+      return {
+        valid,
+        dateObj: valid ? dt : null,
+        timestamp: valid ? dt.getTime() : Number.MAX_SAFE_INTEGER,
+        formatted
+      };
+    }
+
+    function diffCalendarDays(fromDateObj, toDateObj) {
+      const a = Date.UTC(fromDateObj.getFullYear(), fromDateObj.getMonth(), fromDateObj.getDate());
+      const b = Date.UTC(toDateObj.getFullYear(), toDateObj.getMonth(), toDateObj.getDate());
+      return Math.round((b - a) / MS_PER_DAY);
+    }
+
+    function shiftDateByDays(dateStr, deltaDays) {
+      const info = parseDateInfo(dateStr);
+      const base = info.valid && info.dateObj ? info.dateObj : new Date();
+      return formatDateDDMMYYYY(new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays));
+    }
+
+    function buildWeekDays(mondayStr) {
+      const info = parseDateInfo(mondayStr);
+      const start = info.valid && info.dateObj ? info.dateObj : new Date();
+      return WEEKDAY_NAMES.map((dayName, idx) => ({
+        index: idx,
+        dayName,
+        dateStr: formatDateDDMMYYYY(new Date(start.getFullYear(), start.getMonth(), start.getDate() + idx))
+      }));
+    }
+
+    /**
+     * Raščlanjuje liniju iz Notepada ili tjednog unosa (precrtano ~~ime~~ označava odrađeno).
+     */
+    function parseScheduleLine(rawLine) {
+      let line = String(rawLine || "").trim().replace(/\s+/g, " ");
+      if (!line) return { patientName: "", time: "", note: "", done: false };
+
+      const hasStrikethrough = /~~[^~]+~~/.test(line);
+      line = line.replace(/~~/g, "").trim();
+
+      let time = "";
+      let note = "";
+
+      const dashSep = line.match(/^(.*?)\s+(?:\||-|–|—)\s+(.*)$/);
+      if (dashSep) {
+        line = dashSep[1].trim();
+        note = dashSep[2].trim();
+      }
+
+      const parenSep = line.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+      if (parenSep && parenSep[1].trim()) {
+        line = parenSep[1].trim();
+        note = note ? `${note}, ${parenSep[2].trim()}` : parenSep[2].trim();
+      }
+
+      const hhmmMatch = line.match(/^(\d{1,2})[:.](\d{2})\s+(.*)$/);
+      if (hhmmMatch) {
+        const hh = String(Number(hhmmMatch[1])).padStart(2, "0");
+        const mm = hhmmMatch[2];
+        time = `${hh}:${mm}`;
+        line = hhmmMatch[3].trim();
+      } else {
+        const hourMatch = line.match(/^(\d{1,2})\s+([A-Za-zčćžšđČĆŽŠĐ].*)$/);
+        if (hourMatch) {
+          const hh = String(Number(hourMatch[1])).padStart(2, "0");
+          time = `${hh}:00`;
+          line = hourMatch[2].trim();
+        }
+      }
+
+      const patientName = line
+        .replace(/^[\d.:–—\-\s]+(?=[A-Za-zčćžšđČĆŽŠĐ])/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      return {
+        patientName,
+        time,
+        note,
+        done: hasStrikethrough
+      };
+    }
+
+    function formatDisplayName(rawName) {
+      const clean = String(rawName || "").trim().replace(/\s+/g, " ");
+      if (!clean) return "";
+      if (clean !== clean.toLowerCase() && clean !== clean.toUpperCase()) {
+        return clean;
+      }
+      return clean
+        .toLowerCase()
+        .split(" ")
+        .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ""))
+        .join(" ");
+    }
+
+    /**
+     * Normalizira zapis pacijenta iz različitih struktura i naziva polja.
+     */
+    function normalizePatientRecord(rawP, idx = 0) {
+      if (typeof rawP === "string") {
+        const parsed = parseScheduleLine(rawP);
+        const nm = formatDisplayName(parsed.patientName || rawP) || `Pacijent ${idx + 1}`;
+        return {
+          id: `pat-str-${Date.now()}-${idx}`,
+          name: nm,
+          limit: 45,
+          expiresAt: DEFAULT_EXPIRY,
+          cycleNumber: 1,
+          tourLabel: "Tura 1",
+          archived: false,
+          archivedAt: "",
+          historyReason: ""
+        };
+      }
+
+      const src = rawP && typeof rawP === "object" ? rawP : {};
+      const cycleNum = Math.max(
+        1,
+        Number(src.cycleNumber || src.tura || src.tourNumber || src.ciklus) || 1
+      );
+      const isArchived = Boolean(
+        src.archived ||
+          src.archivedToHistory ||
+          src.inHistory ||
+          src.history ||
+          src.zavrseno ||
+          src.isHistory
+      );
+      const rawName =
+        src.name ||
+        src.patientName ||
+        src.ime ||
+        src.imePrezime ||
+        src.fullName ||
+        src.naziv ||
+        src.title ||
+        src.client ||
+        `Pacijent ${idx + 1}`;
+
+      const rawLimit =
+        src.limit ??
+        src.maxVisits ??
+        src.visitLimit ??
+        src.dolasciLimit ??
+        src.ukupno ??
+        src.totalVisits ??
+        src.count ??
+        45;
+
+      const rawExpiry =
+        src.expiresAt ||
+        src.voucherIssuedAt ||
+        src.uputnicaIzdana ||
+        src.datumUputnice ||
+        src.expiry ||
+        src.date ||
+        DEFAULT_EXPIRY;
+
+      return {
+        id: String(src.id || src.patientId || src.uid || `pat-imported-${Date.now()}-${idx}`),
+        name: String(rawName).trim() || `Pacijent ${idx + 1}`,
+        limit: Math.max(1, Number(rawLimit) || 45),
+        expiresAt: String(rawExpiry).trim() || DEFAULT_EXPIRY,
+        cycleNumber: cycleNum,
+        tourLabel: String(src.tourLabel || src.turaNaziv || `Tura ${cycleNum}`),
+        archived: isArchived,
+        archivedAt: String(src.archivedAt || src.historyDate || ""),
+        historyReason: String(src.historyReason || src.reason || "")
+      };
+    }
+
+    /**
+     * Pokušava očistiti i parsirati JSON uz detekciju specifične sintaktičke greške i tekstualni popravak.
+     */
+    function resilientJsonParse(rawText) {
+      const base = String(rawText || "").replace(/^\uFEFF/, "").trim();
+      if (!base) {
+        return {
+          ok: false,
+          data: null,
+          error: "JSON sadržaj je prazan. Zalijepi JSON objekt/niz ili klikni 'Popravi / Primjer JSON'."
+        };
+      }
+
+      try {
+        return { ok: true, data: JSON.parse(base), error: "" };
+      } catch (directErr) {
+        const withoutFences = base
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/i, "")
+          .trim();
+
+        try {
+          return { ok: true, data: JSON.parse(withoutFences), error: "" };
+        } catch (_) {}
+
+        // Pokušaj uklanjanja trailing zareza ispred } ili ]
+        const withoutTrailingCommas = withoutFences.replace(/,\s*([}\]])/g, "$1");
+        try {
+          return { ok: true, data: JSON.parse(withoutTrailingCommas), error: "" };
+        } catch (_) {}
+
+        // Izvlačenje najduljeg valjanog JSON bloka unutar teksta
+        const firstBrace = withoutTrailingCommas.indexOf("{");
+        const firstBracket = withoutTrailingCommas.indexOf("[");
+        let startIdx = -1;
+        let openChar = "";
+        let closeChar = "";
+
+        if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
+          startIdx = firstBrace;
+          openChar = "{";
+          closeChar = "}";
+        } else if (firstBracket !== -1) {
+          startIdx = firstBracket;
+          openChar = "[";
+          closeChar = "]";
+        }
+
+        if (startIdx !== -1) {
+          let depth = 0;
+          let inString = false;
+          let escapeNext = false;
+          for (let i = startIdx; i < withoutTrailingCommas.length; i++) {
+            const ch = withoutTrailingCommas[i];
+            if (escapeNext) {
+              escapeNext = false;
+              continue;
+            }
+            if (ch === "\\") {
+              escapeNext = true;
+              continue;
+            }
+            if (ch === '"') {
+              inString = !inString;
+              continue;
+            }
+            if (!inString) {
+              if (ch === openChar) depth += 1;
+              else if (ch === closeChar) {
+                depth -= 1;
+                if (depth === 0) {
+                  const candidate = withoutTrailingCommas.slice(startIdx, i + 1);
+                  try {
+                    return { ok: true, data: JSON.parse(candidate), error: "" };
+                  } catch (_) {
+                    break;
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        const reason = directErr && directErr.message ? ` (${directErr.message})` : "";
+        return {
+          ok: false,
+          data: null,
+          error: `Neispravna JSON sintaksa${reason}. Provjeri navodnike, zareze i zagrade ili klikni 'Popravi / Primjer JSON'.`
+        };
+      }
+    }
+
+    /**
+     * Izvlači pacijente, termine i tekst Notepada iz različitih struktura JSON objekata ili nizova.
+     */
+    function extractCollectionsFromJson(parsed) {
+      const rawPatients = [];
+      const rawAppointments = [];
+      let extractedNotepadText = "";
+
+      const patientKeyNames = new Set([
+        "patients",
+        "pacijenti",
+        "items",
+        "list",
+        "records",
+        "profiles",
+        "clients",
+        "members",
+        "people"
+      ]);
+
+      const appointmentKeyNames = new Set([
+        "appointments",
+        "termini",
+        "schedule",
+        "raspored",
+        "visits",
+        "dolasci",
+        "notes",
+        "notepad",
+        "sessions",
+        "events"
+      ]);
+
+      const historyKeyNames = new Set(["history", "povijest", "archive", "arhiva"]);
+
+      function ingestAppointmentLike(item, fallbackDate = "", forceHistoryPatient = false) {
+        if (!item) return;
+        if (typeof item === "string") {
+          const pLine = parseScheduleLine(item);
+          if (pLine.patientName) {
+            rawAppointments.push({
+              date: fallbackDate || getTodayFormatted(),
+              time: pLine.time,
+              patientLabel: pLine.patientName,
+              note: pLine.note,
+              done: pLine.done
+            });
+            rawPatients.push({
+              name: pLine.patientName,
+              archived: forceHistoryPatient
+            });
+          }
+          return;
+        }
+
+        if (typeof item === "object") {
+          const patName =
+            item.patientName ||
+            item.patientLabel ||
+            item.pacijent ||
+            item.name ||
+            item.ime ||
+            item.title ||
+            "";
+          const apptDate = item.date || item.datum || item.day || fallbackDate || getTodayFormatted();
+          const apptTime = item.time || item.vrijeme || item.hour || "";
+          const apptNote = item.note || item.napomena || item.biljeska || item.text || "";
+          const apptDone = Boolean(item.done ?? item.odradeno ?? item.completed ?? item.finished);
+
+          if (patName || apptDate || apptTime || apptNote) {
+            rawAppointments.push({
+              id: item.id || item.apptId,
+              date: apptDate,
+              time: apptTime,
+              patientId: item.patientId || item.pacijentId || "",
+              patientLabel: String(patName || apptNote || "Pacijent").trim(),
+              note: String(apptNote).trim(),
+              done: apptDone
+            });
+          }
+
+          if (patName) {
+            rawPatients.push({
+              id: item.patientId || item.pacijentId,
+              name: String(patName).trim(),
+              limit: item.limit || item.maxVisits || 45,
+              expiresAt: item.expiresAt || item.uputnicaIzdana || DEFAULT_EXPIRY,
+              archived: forceHistoryPatient || Boolean(item.archived)
+            });
+          }
+        }
+      }
+
+      function ingestPatientLike(item, forceHistory = false) {
+        if (!item) return;
+        if (typeof item === "string") {
+          const pLine = parseScheduleLine(item);
+          rawPatients.push({
+            name: pLine.patientName || item,
+            archived: forceHistory
+          });
+          return;
+        }
+        if (typeof item === "object") {
+          rawPatients.push({
+            ...item,
+            archived: forceHistory || Boolean(item.archived || item.inHistory || item.history)
+          });
+
+          const nestedAppts =
+            item.appointments || item.termini || item.visits || item.dolasci || item.schedule;
+          if (Array.isArray(nestedAppts)) {
+            const pName = item.name || item.patientName || item.ime || "Pacijent";
+            for (const na of nestedAppts) {
+              if (typeof na === "object") {
+                ingestAppointmentLike({ patientLabel: pName, patientId: item.id, ...na }, "", forceHistory);
+              } else {
+                ingestAppointmentLike(`${pName} ${na}`, "", forceHistory);
+              }
+            }
+          }
+        }
+      }
+
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === "object") {
+            const looksLikeAppt =
+              Boolean(item.date || item.datum || item.time || item.vrijeme || item.patientLabel || item.patientId) &&
+              !(item.limit || item.maxVisits || item.expiresAt || item.uputnicaIzdana);
+            if (looksLikeAppt) {
+              ingestAppointmentLike(item, "", false);
+            } else {
+              ingestPatientLike(item, false);
+            }
+          } else {
+            ingestPatientLike(item, false);
+          }
+        }
+      } else if (parsed && typeof parsed === "object") {
+        if (typeof parsed.notepadText === "string") {
+          extractedNotepadText = parsed.notepadText;
+        }
+
+        const sources = [parsed];
+        if (parsed.data && typeof parsed.data === "object") sources.push(parsed.data);
+
+        for (const src of sources) {
+          for (const [key, val] of Object.entries(src)) {
+            const kNorm = normalizeText(key);
+
+            if (patientKeyNames.has(kNorm)) {
+              if (Array.isArray(val)) {
+                val.forEach((entry) => ingestPatientLike(entry, false));
+              } else if (val && typeof val === "object") {
+                Object.entries(val).forEach(([kSub, vSub]) => {
+                  if (vSub && typeof vSub === "object") {
+                    ingestPatientLike({ id: vSub.id || kSub, name: vSub.name || kSub, ...vSub }, false);
+                  } else {
+                    ingestPatientLike({ name: kSub, limit: Number(vSub) || 45 }, false);
+                  }
+                });
+              }
+            } else if (appointmentKeyNames.has(kNorm)) {
+              if (typeof val === "string") {
+                extractedNotepadText = extractedNotepadText || val;
+              } else if (Array.isArray(val)) {
+                val.forEach((entry) => ingestAppointmentLike(entry, "", false));
+              } else if (val && typeof val === "object") {
+                Object.entries(val).forEach(([dateKey, listVal]) => {
+                  if (Array.isArray(listVal)) {
+                    listVal.forEach((entry) => ingestAppointmentLike(entry, dateKey, false));
+                  }
+                });
+              }
+            } else if (historyKeyNames.has(kNorm)) {
+              if (Array.isArray(val)) {
+                val.forEach((entry) => ingestPatientLike(entry, true));
+              }
+            } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === "object") {
+              const sample = val[0];
+              if (sample.date || sample.datum || sample.time || sample.vrijeme) {
+                val.forEach((entry) => ingestAppointmentLike(entry, "", false));
+              } else {
+                val.forEach((entry) => ingestPatientLike(entry, false));
+              }
+            }
+          }
+        }
+      }
+
+      return { rawPatients, rawAppointments, extractedNotepadText };
+    }
+
+    function createDefaultState() {
+      const today = getTodayFormatted();
+      const monday = getCurrentMondayFormatted();
+      const clonedPatients = INITIAL_PATIENTS_CATALOG.map((p) =>
+        normalizePatientRecord({ ...p, cycleNumber: 1, archived: false })
+      );
+
+      return {
+        inputMode: "notepad",
+        weekMonday: monday,
+        weeklyDrafts: { 0: "", 1: "", 2: "", 3: "", 4: "", 5: "", 6: "" },
+        notepadText: `# ${today}\n8 ozbolt\n8.30 miksik\n11 ~~Mario Jelusi~~\n\nPETAK\n10.20 ~~Antonia Starcevic~~\n3.15 Jela Sekulic`,
+        activePatientTabId: clonedPatients[0].id,
+        popupMutedUntil: 0,
+        patients: clonedPatients,
+        appointments: []
+      };
+    }
+
+    function buildValidatedStateFromObject(parsed) {
+      if (!parsed || typeof parsed !== "object") {
+        return null;
+      }
+
+      const { rawPatients, rawAppointments, extractedNotepadText } = extractCollectionsFromJson(parsed);
+      const drafts = { 0: "", 1: "", 2: "", 3: "", 4: "", 5: "", 6: "" };
+      if (parsed.weeklyDrafts && typeof parsed.weeklyDrafts === "object") {
+        for (let i = 0; i < 7; i++) {
+          drafts[i] = String(parsed.weeklyDrafts[i] || "");
+        }
+      }
+
+      const uniquePatients = [];
+      const seenKeys = new Set();
+
+      rawPatients.forEach((p, idx) => {
+        const norm = normalizePatientRecord(p, idx);
+        const dedupKey = `${norm.id}::${normalizeText(norm.name)}::${norm.cycleNumber}::${norm.archived}`;
+        if (!seenKeys.has(dedupKey)) {
+          seenKeys.add(dedupKey);
+          uniquePatients.push(norm);
+        }
+      });
+
+      const normalizedAppointments = rawAppointments.map((a, idx) => {
+        const src = a && typeof a === "object" ? a : {};
+        return {
+          id: String(src.id || src.apptId || `appt-imported-${Date.now()}-${idx}`),
+          date: parseDateInfo(src.date || src.datum).formatted,
+          time: String(src.time || src.vrijeme || "").trim(),
+          patientId: String(src.patientId || src.pacijentId || ""),
+          patientLabel: String(
+            src.patientLabel || src.patientName || src.pacijent || src.name || "Pacijent"
+          ).trim(),
+          note: String(src.note || src.napomena || "").trim(),
+          done: Boolean(src.done ?? src.odradeno ?? src.completed)
+        };
+      });
+
+      const byId = new Map(uniquePatients.map((p) => [p.id, p]));
+      for (const appt of normalizedAppointments) {
+        if (!byId.has(appt.patientId) && appt.patientLabel) {
+          const labelNorm = normalizeText(appt.patientLabel);
+          const matchedPat = uniquePatients.find(
+            (p) =>
+              !p.archived &&
+              (normalizeText(p.name) === labelNorm ||
+                normalizeText(p.name).includes(labelNorm) ||
+                labelNorm.includes(normalizeText(p.name)))
+          );
+          if (matchedPat) {
+            appt.patientId = matchedPat.id;
+          }
+        }
+      }
+
+      return {
+        inputMode: parsed.inputMode === "weekly" ? "weekly" : "notepad",
+        weekMonday: parsed.weekMonday || parsed.weekStart || getCurrentMondayFormatted(),
+        weeklyDrafts: drafts,
+        notepadText:
+          typeof parsed.notepadText === "string" ? parsed.notepadText : extractedNotepadText || "",
+        activePatientTabId: String(parsed.activePatientTabId || ""),
+        popupMutedUntil: Number(parsed.popupMutedUntil) || 0,
+        patients: uniquePatients,
+        appointments: normalizedAppointments
+      };
+    }
+
+    function loadInitialState() {
+      let parsed = null;
+      try {
+        for (const key of [STORAGE_KEY, ...LEGACY_KEYS]) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const res = resilientJsonParse(raw);
+            if (res.ok && res.data) {
+              parsed = res.data;
+              break;
+            }
+          }
+        }
+      } catch (_) {
+        parsed = null;
+      }
+
+      const validated = buildValidatedStateFromObject(parsed);
+      if (!validated) {
+        return createDefaultState();
+      }
+
+      if (validated.patients.length === 0) {
+        validated.patients = INITIAL_PATIENTS_CATALOG.map((p) =>
+          normalizePatientRecord({ ...p, cycleNumber: 1, archived: false })
+        );
+      }
+
+      return validated;
+    }
+
+    let appState = loadInitialState();
+
+    function saveState() {
+      try {
+        if (!Array.isArray(appState.patients) || appState.patients.length === 0) {
+          seedInitialPatients(false);
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (_) {
+        showToast("Greška pri spremanju podataka u lokalnu pohranu.", true);
+      }
+    }
+
+    function getActivePatients() {
+      return appState.patients.filter((p) => !p.archived);
+    }
+
+    function getHistoryPatients() {
+      return appState.patients.filter((p) => Boolean(p.archived));
+    }
+
+    function getNextCycleNumberForName(patientName) {
+      const targetNorm = normalizeText(patientName);
+      if (!targetNorm) return 1;
+      const matching = appState.patients.filter((p) => normalizeText(p.name) === targetNorm);
+      if (matching.length === 0) return 1;
+      const maxExisting = matching.reduce((acc, p) => Math.max(acc, Number(p.cycleNumber) || 1), 0);
+      return Math.max(matching.length + 1, maxExisting + 1);
+    }
+
+    function findActivePatientByQuery(rawName) {
+      const parsed = parseScheduleLine(rawName);
+      const cleanQuery = parsed.patientName || String(rawName || "").trim();
+      const qNorm = normalizeText(cleanQuery);
+      if (!qNorm) return null;
+
+      const activeList = getActivePatients();
+
+      const exactFull = activeList.find((p) => normalizeText(p.name) === qNorm);
+      if (exactFull) return exactFull;
+
+      const qTokens = qNorm.split(" ").filter(Boolean);
+
+      if (qTokens.length === 1) {
+        const token = qTokens[0];
+        const exactWordMatches = activeList.filter((p) => {
+          const pTokens = normalizeText(p.name).split(" ").filter(Boolean);
+          return pTokens.some((pt) => pt === token);
+        });
+        if (exactWordMatches.length === 1) return exactWordMatches[0];
+
+        if (token.length >= 4) {
+          const prefixMatches = activeList.filter((p) => {
+            const pTokens = normalizeText(p.name).split(" ").filter(Boolean);
+            return pTokens.some((pt) => pt.startsWith(token) || token.startsWith(pt));
+          });
+          if (prefixMatches.length === 1) return prefixMatches[0];
+        }
+        return null;
+      }
+
+      const multiMatches = activeList.filter((p) => {
+        const pTokens = normalizeText(p.name).split(" ").filter(Boolean);
+        return qTokens.every((qt) =>
+          pTokens.some((pt) => pt === qt || (qt.length >= 4 && pt.startsWith(qt)))
+        );
+      });
+      if (multiMatches.length === 1) return multiMatches[0];
+
+      return null;
+    }
+
+    function findHistoryPatientByQuery(rawName) {
+      const parsed = parseScheduleLine(rawName);
+      const cleanQuery = parsed.patientName || String(rawName || "").trim();
+      const qNorm = normalizeText(cleanQuery);
+      if (!qNorm) return null;
+
+      const histList = getHistoryPatients();
+      const exactFull = histList.find((p) => normalizeText(p.name) === qNorm);
+      if (exactFull) return exactFull;
+
+      const qTokens = qNorm.split(" ").filter(Boolean);
+      if (qTokens.length === 1) {
+        const token = qTokens[0];
+        const matches = histList.filter((p) =>
+          normalizeText(p.name)
+            .split(" ")
+            .filter(Boolean)
+            .some((pt) => pt === token || (token.length >= 4 && (pt.startsWith(token) || token.startsWith(pt))))
+        );
+        if (matches.length >= 1) return matches[matches.length - 1];
+      } else {
+        const matches = histList.filter((p) => {
+          const pTokens = normalizeText(p.name).split(" ").filter(Boolean);
+          return qTokens.every((qt) =>
+            pTokens.some((pt) => pt === qt || (qt.length >= 4 && pt.startsWith(qt)))
+          );
+        });
+        if (matches.length >= 1) return matches[matches.length - 1];
+      }
+      return null;
+    }
+
+    function seedInitialPatients(notifyUser = true) {
+      let addedCount = 0;
+
+      for (const item of INITIAL_PATIENTS_CATALOG) {
+        const exists = appState.patients.some(
+          (p) => p.id === item.id || normalizeText(p.name) === normalizeText(item.name)
+        );
+        if (!exists) {
+          appState.patients.push(
+            normalizePatientRecord({
+              id: item.id,
+              name: item.name,
+              limit: item.limit,
+              expiresAt: item.expiresAt,
+              cycleNumber: 1,
+              archived: false
+            })
+          );
+          addedCount += 1;
+        }
+      }
+
+      const activeList = getActivePatients();
+      if (!appState.activePatientTabId && activeList.length > 0) {
+        appState.activePatientTabId = activeList[0].id;
+      }
+
+      if (notifyUser) {
+        hideJsonRecoveryTools();
+        saveState();
+        renderAll();
+        showToast(
+          addedCount > 0
+            ? `Učitano ${addedCount} početnih pacijenata (ukupno ${appState.patients.length}).`
+            : `Svi početni pacijenti su već na popisu (${appState.patients.length}).`
+        );
+      }
+
+      return addedCount;
+    }
+
+    function ensurePatient(rawName, defaultLimit = 45, defaultExpiry = DEFAULT_EXPIRY) {
+      const existingActive = findActivePatientByQuery(rawName);
+      if (existingActive) {
+        return { patient: existingActive, autoStartedNewTour: false };
+      }
+
+      const archivedMatch = findHistoryPatientByQuery(rawName);
+      if (archivedMatch) {
+        const nextCycle = getNextCycleNumberForName(archivedMatch.name);
+        const newTourPatient = normalizePatientRecord({
+          id: "pat-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+          name: archivedMatch.name,
+          limit: Math.max(1, Number(archivedMatch.limit) || defaultLimit || 45),
+          expiresAt: String(defaultExpiry || DEFAULT_EXPIRY).trim() || DEFAULT_EXPIRY,
+          cycleNumber: nextCycle,
+          tourLabel: `Tura ${nextCycle}`,
+          archived: false
+        });
+        appState.patients.push(newTourPatient);
+        return { patient: newTourPatient, autoStartedNewTour: true };
+      }
+
+      const parsed = parseScheduleLine(rawName);
+      const display = formatDisplayName(parsed.patientName || rawName);
+      if (!display) return { patient: null, autoStartedNewTour: false };
+
+      const newPatient = normalizePatientRecord({
+        id: "pat-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        name: display,
+        limit: Math.max(1, Number(defaultLimit) || 45),
+        expiresAt: String(defaultExpiry || DEFAULT_EXPIRY).trim() || DEFAULT_EXPIRY,
+        cycleNumber: 1,
+        tourLabel: "Tura 1",
+        archived: false
+      });
+      appState.patients.push(newPatient);
+      return { patient: newPatient, autoStartedNewTour: false };
+    }
+
+    function movePatientToHistory(patientId, reasonText = "Završeno / isteklo") {
+      const patient = appState.patients.find((p) => p.id === patientId);
+      if (!patient) return;
+
+      patient.archived = true;
+      patient.archivedAt = getTodayFormatted();
+      patient.historyReason = reasonText;
+
+      if (appState.activePatientTabId === patientId) {
+        const nextActive = getActivePatients()[0];
+        appState.activePatientTabId = nextActive ? nextActive.id : "";
+      }
+
+      saveState();
+      renderAll();
+      showToast(`${patient.name} (${patient.tourLabel || "Tura 1"}) je premješten/a u Povijest.`);
+    }
+
+    function restorePatientFromHistory(patientId) {
+      const patient = appState.patients.find((p) => p.id === patientId);
+      if (!patient) return;
+
+      patient.archived = false;
+      patient.archivedAt = "";
+      patient.historyReason = "";
+      appState.activePatientTabId = patient.id;
+
+      saveState();
+      renderAll();
+      showToast(`${patient.name} je vraćen/a u aktivne pacijente.`);
+    }
+
+    function openNewCycleFormForPatient(historyPatient) {
+      const form = document.getElementById("newCycleForm");
+      if (!form || !historyPatient) return;
+
+      const nextCycleNum = getNextCycleNumberForName(historyPatient.name);
+      document.getElementById("newCycleHeading").textContent = `Nova tura terapija za: ${historyPatient.name}`;
+      document.getElementById("newCyclePatientNameInput").value = historyPatient.name;
+      document.getElementById("newCycleTourLabelInput").value = `Tura ${nextCycleNum}`;
+      document.getElementById("newCycleLimitInput").value = String(Math.max(1, Number(historyPatient.limit) || 45));
+      document.getElementById("newCycleExpiryInput").value = DEFAULT_EXPIRY;
+
+      form.classList.remove("hidden");
+      form.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    function startNewCycleFromHistory({ patientName, tourLabel, limit, expiresAt }) {
+      const cleanName = formatDisplayName(patientName);
+      if (!cleanName) {
+        showToast("Upiši ime i prezime pacijenta.", true);
+        return;
+      }
+
+      const existingActive = findActivePatientByQuery(cleanName);
+      if (existingActive) {
+        appState.activePatientTabId = existingActive.id;
+        saveState();
+        renderAll();
+        showToast(`Pacijent ${existingActive.name} već ima aktivan tab — otvoren je postojeći aktivni ciklus.`);
+        return;
+      }
+
+      const nextCycleNum = getNextCycleNumberForName(cleanName);
+      const cleanTour = String(tourLabel || "").trim() || `Tura ${nextCycleNum}`;
+      const cleanLimit = Math.max(1, Number(limit) || 45);
+      const cleanExpiry = String(expiresAt || DEFAULT_EXPIRY).trim() || DEFAULT_EXPIRY;
+
+      const newCyclePatient = normalizePatientRecord({
+        id: "pat-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        name: cleanName,
+        limit: cleanLimit,
+        expiresAt: cleanExpiry,
+        cycleNumber: nextCycleNum,
+        tourLabel: cleanTour,
+        archived: false
+      });
+
+      appState.patients.push(newCyclePatient);
+      appState.activePatientTabId = newCyclePatient.id;
+
+      saveState();
+      renderAll();
+      document.getElementById("patientTabsHeading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      showToast(`Pokrenuta ${cleanTour} za ${cleanName} (0/${cleanLimit} dolazaka). Stari ciklus ostao je u Povijesti.`);
+    }
+
+    function addAppointmentEntry({ dateStr, timeStr, patientOrName, noteStr = "", done = false }) {
+      let patient = null;
+      let autoStartedNewTour = false;
+
+      if (typeof patientOrName === "object" && patientOrName !== null) {
+        patient = patientOrName;
+      } else {
+        const ensured = ensurePatient(patientOrName, 45, DEFAULT_EXPIRY);
+        patient = ensured.patient;
+        autoStartedNewTour = ensured.autoStartedNewTour;
+      }
+
+      if (!patient) return { status: "invalid", patient: null, autoStartedNewTour: false };
+
+      const formattedDate = parseDateInfo(dateStr).formatted;
+      const cleanTime = String(timeStr || "").trim();
+      const cleanNote = String(noteStr || "").trim();
+
+      const existingAppt = appState.appointments.find(
+        (a) =>
+          a.patientId === patient.id &&
+          parseDateInfo(a.date).formatted === formattedDate &&
+          String(a.time || "").trim() === cleanTime &&
+          normalizeText(a.note || "") === normalizeText(cleanNote)
+      );
+
+      if (existingAppt) {
+        if (done && !existingAppt.done) {
+          existingAppt.done = true;
+          return { status: "updated", patient, autoStartedNewTour };
+        }
+        return { status: "duplicate", patient, autoStartedNewTour };
+      }
+
+      appState.appointments.push({
+        id: "appt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+        date: formattedDate,
+        time: cleanTime,
+        patientId: patient.id,
+        patientLabel: patient.name,
+        note: cleanNote,
+        done: Boolean(done)
+      });
+
+      return { status: "added", patient, autoStartedNewTour };
+    }
+
+    function applyNotepadToSchedule() {
+      const text = String(appState.notepadText || "");
+      const lines = text.split(/\r?\n/);
+
+      const baseInput = document.getElementById("notepadBaseDateInput")?.value.trim();
+      const baseDateInfo = parseDateInfo(baseInput || getTodayFormatted());
+      let currentDate = baseDateInfo.formatted;
+
+      const baseDt = baseDateInfo.valid && baseDateInfo.dateObj ? baseDateInfo.dateObj : new Date();
+      const dow = baseDt.getDay();
+      const diffToMonday = dow === 0 ? -6 : 1 - dow;
+      const weekMonday = formatDateDDMMYYYY(
+        new Date(baseDt.getFullYear(), baseDt.getMonth(), baseDt.getDate() + diffToMonday)
+      );
+      const dayMap = new Map(
+        buildWeekDays(weekMonday).map((d) => [normalizeText(d.dayName), d.dateStr])
+      );
+
+      let addedCount = 0;
+      let updatedCount = 0;
+      let duplicateCount = 0;
+      const newToursStarted = new Set();
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+
+        const headerDate = line.match(/^#*\s*(\d{1,2}\.\d{1,2}\.\d{4})\s*$/);
+        if (headerDate) {
+          currentDate = parseDateInfo(headerDate[1]).formatted;
+          continue;
+        }
+
+        const cleanDayKey = normalizeText(line.replace(/^#+/, ""));
+        if (dayMap.has(cleanDayKey) && !/\d/.test(line)) {
+          currentDate = dayMap.get(cleanDayKey);
+          continue;
+        }
+
+        const parsed = parseScheduleLine(line);
+        if (!parsed.patientName) continue;
+
+        const res = addAppointmentEntry({
+          dateStr: currentDate,
+          timeStr: parsed.time,
+          patientOrName: parsed.patientName,
+          noteStr: parsed.note,
+          done: parsed.done
+        });
+
+        if (res.autoStartedNewTour && res.patient) {
+          newToursStarted.add(res.patient.name);
+        }
+
+        if (res.status === "added") addedCount += 1;
+        else if (res.status === "updated") updatedCount += 1;
+        else if (res.status === "duplicate") duplicateCount += 1;
+      }
+
+      if (addedCount === 0 && updatedCount === 0 && duplicateCount === 0) {
+        showToast("Nisu pronađeni valjani redci s imenima pacijenata.", true);
+        return;
+      }
+
+      saveState();
+      renderAll();
+
+      if (addedCount > 0 || updatedCount > 0) {
+        const tourNote =
+          newToursStarted.size > 0
+            ? ` Pokrenuta nova tura za: ${Array.from(newToursStarted).join(", ")}.`
+            : "";
+        showToast(
+          `Spremljeno u raspored: ${addedCount} novih termina${updatedCount ? `, ${updatedCount} označeno odrađenim` : ""}.${tourNote}`
+        );
+      } else {
+        showToast("Svi upisani termini već postoje u rasporedu.");
+      }
+    }
+
+    function applyWeeklyToSchedule() {
+      const days = buildWeekDays(appState.weekMonday);
+      let addedCount = 0;
+      let updatedCount = 0;
+      const newToursStarted = new Set();
+
+      for (const day of days) {
+        const rawBlock = String(appState.weeklyDrafts[day.index] || "");
+        const lines = rawBlock.split(/\r?\n/);
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+
+          const parsed = parseScheduleLine(line);
+          if (!parsed.patientName) continue;
+
+          const res = addAppointmentEntry({
+            dateStr: day.dateStr,
+            timeStr: parsed.time,
+            patientOrName: parsed.patientName,
+            noteStr: parsed.note,
+            done: parsed.done
+          });
+
+          if (res.autoStartedNewTour && res.patient) {
+            newToursStarted.add(res.patient.name);
+          }
+
+          if (res.status === "added") addedCount += 1;
+          else if (res.status === "updated") updatedCount += 1;
+        }
+      }
+
+      if (addedCount === 0 && updatedCount === 0) {
+        showToast("Nema novih termina za dodati u tjednom rasporedu.", true);
+        return;
+      }
+
+      saveState();
+      renderAll();
+      const tourNote =
+        newToursStarted.size > 0
+          ? ` Pokrenuta nova tura za: ${Array.from(newToursStarted).join(", ")}.`
+          : "";
+      showToast(`Tjedni raspored spremljen: ${addedCount} novih termina.${tourNote}`);
+    }
+
+    function computeStatsByPatient() {
+      const map = new Map();
+      for (const p of appState.patients) {
+        map.set(p.id, { done: 0, total: 0 });
+      }
+      for (const a of appState.appointments) {
+        if (!map.has(a.patientId)) {
+          map.set(a.patientId, { done: 0, total: 0 });
+        }
+        const item = map.get(a.patientId);
+        item.total += 1;
+        if (a.done) item.done += 1;
+      }
+      return map;
+    }
+
+    function buildAllAlerts() {
+      const today = getStartOfToday();
+      const statsMap = computeStatsByPatient();
+      const alerts = [];
+
+      for (const p of getActivePatients()) {
+        const st = statsMap.get(p.id) || { done: 0, total: 0 };
+        const limit = Math.max(1, Number(p.limit) || 1);
+        const remainingVisits = limit - st.done;
+
+        if (remainingVisits <= 0) {
+          const badge =
+            remainingVisits < 0
+              ? `LIMIT PREMAŠEN (${st.done}/${limit})`
+              : `LIMIT ZAVRŠEN (${st.done}/${limit})`;
+
+          alerts.push({
+            id: `visits-finished-${p.id}`,
+            patientId: p.id,
+            patientName: p.name,
+            tourLabel: p.tourLabel || "Tura 1",
+            severity: "critical",
+            priority: 1,
+            badge,
+            reason: `${badge} · odrađeno ${st.done}/${limit}`,
+            message:
+              remainingVisits < 0
+                ? `Odrađeno ${st.done} od ${limit} dolazaka (${Math.abs(remainingVisits)} preko limita). Ciklus dolazaka je završen.`
+                : `Svih ${limit} dolazaka je odrađeno (preostalo: 0). Ciklus dolazaka je završen.`
+          });
+        } else if (remainingVisits <= VISIT_REMAINING_WARN_THRESHOLD) {
+          alerts.push({
+            id: `visits-low-${p.id}`,
+            patientId: p.id,
+            patientName: p.name,
+            tourLabel: p.tourLabel || "Tura 1",
+            severity: "warning",
+            priority: 2,
+            badge: `JOŠ ${remainingVisits} DOLAZAKA DO KRAJA`,
+            reason: `Još ${remainingVisits} dolazaka do kraja (${st.done}/${limit})`,
+            message: `Odrađeno ${st.done}/${limit} — preostalo je ${remainingVisits} dolazaka do limita (upozorenje na ≤ ${VISIT_REMAINING_WARN_THRESHOLD}).`
+          });
+        }
+
+        const voucherInfo = parseDateInfo(p.expiresAt);
+        if (voucherInfo.valid && voucherInfo.dateObj) {
+          const daysUntilVoucherDate = diffCalendarDays(today, voucherInfo.dateObj);
+
+          if (daysUntilVoucherDate < 0) {
+            const badge = `DATUM UPUTNICE PROŠAO (${voucherInfo.formatted})`;
+            alerts.push({
+              id: `voucher-passed-${p.id}`,
+              patientId: p.id,
+              patientName: p.name,
+              tourLabel: p.tourLabel || "Tura 1",
+              severity: "critical",
+              priority: 1,
+              badge,
+              reason: `${badge} (${st.done}/${limit})`,
+              message: `Datum "Uputnica izdana" (${voucherInfo.formatted}) prošao je prije ${Math.abs(
+                daysUntilVoucherDate
+              )} dana. Potrebna hitna provjera!`
+            });
+          } else if (daysUntilVoucherDate === 0) {
+            const badge = `DATUM UPUTNICE JE DANAS (${voucherInfo.formatted})`;
+            alerts.push({
+              id: `voucher-today-${p.id}`,
+              patientId: p.id,
+              patientName: p.name,
+              tourLabel: p.tourLabel || "Tura 1",
+              severity: "critical",
+              priority: 1,
+              badge,
+              reason: `${badge} (${st.done}/${limit})`,
+              message: `Danas je datum naveden pod "Uputnica izdana" (${voucherInfo.formatted}).`
+            });
+          } else if (daysUntilVoucherDate <= VOUCHER_DAYS_BEFORE_THRESHOLD) {
+            alerts.push({
+              id: `voucher-soon-${p.id}`,
+              patientId: p.id,
+              patientName: p.name,
+              tourLabel: p.tourLabel || "Tura 1",
+              severity: "warning",
+              priority: 2,
+              badge: `ZA ${daysUntilVoucherDate} D. (${voucherInfo.formatted})`,
+              reason: `Uputnica izdana za ${daysUntilVoucherDate} d. (${voucherInfo.formatted})`,
+              message: `Ostalo je ${daysUntilVoucherDate} dana do datuma "Uputnica izdana" (${voucherInfo.formatted}) — upozorenje ${VOUCHER_DAYS_BEFORE_THRESHOLD} dana unaprijed.`
+            });
+          }
+        }
+      }
+
+      alerts.sort((a, b) => {
+        if (a.priority !== b.priority) return a.priority - b.priority;
+        return a.patientName.localeCompare(b.patientName, "hr");
+      });
+
+      return alerts;
+    }
+
+    function openAlertsPopup(forceOpen = true) {
+      const alerts = buildAllAlerts();
+      const modal = document.getElementById("alertsPopupModal");
+      const body = document.getElementById("popupAlertsBody");
+      const banner = document.getElementById("popupHeaderBanner");
+      const badge = document.getElementById("popupBadgeText");
+      const title = document.getElementById("popupTitleHeading");
+
+      if (!modal || !body || !banner || !badge || !title) return;
+
+      if (!forceOpen) {
+        if (alerts.length === 0 || hasShownSessionPopup || Date.now() < (appState.popupMutedUntil || 0)) {
+          return;
+        }
+        hasShownSessionPopup = true;
+      }
+
+      const criticalCount = alerts.filter((a) => a.severity === "critical").length;
+
+      if (criticalCount > 0) {
+        banner.className =
+          "px-5 py-4 sm:px-6 sm:py-5 border-b border-rose-700/70 bg-rose-950/75 flex items-start justify-between gap-4";
+        badge.className = "text-xs sm:text-sm font-black uppercase tracking-wider text-rose-200";
+        badge.textContent = `HITNO UPOZORENJE · ${criticalCount} ZAVRŠENO / ISTEKLO`;
+        title.textContent = "Završetak dolazaka / istek i nadolazeća upozorenja";
+      } else {
+        banner.className =
+          "px-5 py-4 sm:px-6 sm:py-5 border-b border-amber-700/50 bg-amber-950/40 flex items-start justify-between gap-4";
+        badge.className = "text-xs font-extrabold uppercase tracking-wider text-amber-300";
+        badge.textContent = `UPOZORENJE UNAPRIJED · ${alerts.length} OBAVIJESTI`;
+        title.textContent = "Dolasci (≤ 10 preostalih) i uputnica (30 dana prije)";
+      }
+
+      if (alerts.length === 0) {
+        body.innerHTML = `
+          <div class="rounded-2xl border border-emerald-700/40 bg-emerald-950/25 p-6 text-center text-sm text-emerald-200">
+            Trenutačno nema aktivnih upozorenja: nijedan aktivan pacijent nema ≤ 10 preostalih dolazaka niti datum Uputnica izdana unutar 30 dana.
+          </div>
+        `;
+      } else {
+        body.innerHTML = "";
+        for (const al of alerts) {
+          const isCrit = al.severity === "critical";
+          const item = document.createElement("div");
+          item.className = isCrit
+            ? "rounded-2xl border-2 border-rose-500 bg-rose-950/65 p-4 sm:p-5 space-y-3 shadow-xl"
+            : "rounded-2xl border border-amber-500/50 bg-amber-950/30 p-3.5 space-y-1 cursor-pointer";
+
+          item.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                class="popup-open-tab-btn text-left ${
+                  isCrit ? "text-base sm:text-lg font-black text-rose-100 hover:underline" : "text-sm font-bold text-amber-200 hover:underline"
+                } cursor-pointer"
+              >${escapeHtml(al.patientName)}</button>
+              <span class="${
+                isCrit
+                  ? "rounded-lg bg-rose-600 px-3 py-1 text-xs font-black uppercase tracking-wide text-white"
+                  : "rounded-lg bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-200"
+              }">${escapeHtml(al.badge)}</span>
+            </div>
+            <p class="${
+              isCrit ? "text-sm font-bold text-rose-100" : "text-xs text-amber-100/90"
+            }">${escapeHtml(al.message)}</p>
+          `;
+
+          if (isCrit) {
+            const histLbl = document.createElement("label");
+            histLbl.className =
+              "inline-flex items-center gap-2.5 pt-1 text-xs sm:text-sm font-extrabold text-rose-100 cursor-pointer select-none";
+            const histCb = document.createElement("input");
+            histCb.type = "checkbox";
+            histCb.className = "done-checkbox";
+            histCb.addEventListener("change", () => {
+              if (histCb.checked) {
+                closeAlertsPopup();
+                movePatientToHistory(al.patientId, al.reason);
+              }
+            });
+            const histSpan = document.createElement("span");
+            histSpan.textContent = "Premjesti u povijest";
+            histLbl.appendChild(histCb);
+            histLbl.appendChild(histSpan);
+            item.appendChild(histLbl);
+          } else {
+            item.addEventListener("click", () => {
+              appState.activePatientTabId = al.patientId;
+              saveState();
+              closeAlertsPopup();
+              renderPatientTabs();
+              document.getElementById("patientTabsHeading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+          }
+
+          item.querySelector(".popup-open-tab-btn")?.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            appState.activePatientTabId = al.patientId;
+            saveState();
+            closeAlertsPopup();
+            renderPatientTabs();
+            document.getElementById("patientTabsHeading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+
+          body.appendChild(item);
+        }
+      }
+
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    function closeAlertsPopup() {
+      const modal = document.getElementById("alertsPopupModal");
+      if (!modal) return;
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function renderAlertsSection() {
+      const alerts = buildAllAlerts();
+      const container = document.getElementById("alertsListContainer");
+      const sectionCard = document.getElementById("alertsSectionCard");
+      const badgeCount = document.getElementById("headerAlertsBadgeCount");
+
+      if (badgeCount) {
+        badgeCount.textContent = String(alerts.length);
+      }
+
+      const hasCritical = alerts.some((a) => a.severity === "critical");
+      if (sectionCard) {
+        sectionCard.className = hasCritical
+          ? "critical-alarm-box rounded-2xl bg-rose-950/35 border-2 border-rose-500 p-4 sm:p-6 space-y-4"
+          : "rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-6 space-y-4";
+      }
+
+      if (!container) return;
+
+      if (alerts.length === 0) {
+        container.innerHTML = `
+          <div class="rounded-xl border border-slate-800 bg-slate-950 px-4 py-3 text-xs sm:text-sm text-slate-400">
+            Nema aktivnih upozorenja: nijedan aktivan pacijent nema ≤ 10 preostalih dolazaka niti datum Uputnica izdana unutar 30 dana.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = "";
+      for (const al of alerts) {
+        const isCrit = al.severity === "critical";
+        const row = document.createElement("div");
+        row.className = isCrit
+          ? "flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border-2 border-rose-500 bg-rose-950/65 px-4 py-4 shadow-xl"
+          : "flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-slate-950 px-4 py-3";
+
+        const leftWrap = document.createElement("div");
+        leftWrap.className = "space-y-1 min-w-0 flex-1";
+        leftWrap.innerHTML = `
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="${
+              isCrit ? "text-base sm:text-lg font-black text-rose-100" : "text-sm font-bold text-white"
+            }">${escapeHtml(al.patientName)}</span>
+            <span class="${
+              isCrit
+                ? "rounded-md bg-rose-600 px-2.5 py-1 text-xs font-black uppercase tracking-wider text-white"
+                : "rounded-md bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[11px] font-bold text-amber-200"
+            }">${escapeHtml(al.badge)}</span>
+          </div>
+          <p class="${
+            isCrit ? "text-xs sm:text-sm font-bold text-rose-100" : "text-xs text-slate-300"
+          }">${escapeHtml(al.message)}</p>
+        `;
+
+        const rightActions = document.createElement("div");
+        rightActions.className = "flex flex-wrap items-center gap-3 shrink-0 self-start lg:self-center";
+
+        if (isCrit) {
+          const moveLabel = document.createElement("label");
+          moveLabel.className =
+            "inline-flex items-center gap-2.5 rounded-xl bg-slate-950/80 border border-rose-400/50 px-3 py-2 text-xs sm:text-sm font-extrabold text-rose-100 cursor-pointer select-none";
+
+          const moveCb = document.createElement("input");
+          moveCb.type = "checkbox";
+          moveCb.checked = false;
+          moveCb.ariaLabel = `Premjesti pacijenta ${al.patientName} u povijest`;
+          moveCb.className = "done-checkbox";
+          moveCb.addEventListener("change", () => {
+            if (moveCb.checked) {
+              movePatientToHistory(al.patientId, al.reason);
+            }
+          });
+
+          const moveText = document.createElement("span");
+          moveText.textContent = "Premjesti u povijest";
+
+          moveLabel.appendChild(moveCb);
+          moveLabel.appendChild(moveText);
+          rightActions.appendChild(moveLabel);
+        }
+
+        const openTabBtn = document.createElement("button");
+        openTabBtn.type = "button";
+        openTabBtn.textContent = "Otvori tab";
+        openTabBtn.className = isCrit
+          ? "rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold px-4 py-2 text-xs transition cursor-pointer"
+          : "rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 font-semibold px-3 py-1.5 text-xs transition cursor-pointer";
+        openTabBtn.addEventListener("click", () => {
+          appState.activePatientTabId = al.patientId;
+          saveState();
+          renderPatientTabs();
+          document.getElementById("patientTabsHeading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+
+        rightActions.appendChild(openTabBtn);
+        row.appendChild(leftWrap);
+        row.appendChild(rightActions);
+        container.appendChild(row);
+      }
+    }
+
+    function renderSummaryCards() {
+      const activeList = getActivePatients();
+      const historyList = getHistoryPatients();
+      const statsMap = computeStatsByPatient();
+      let doneSum = 0;
+      statsMap.forEach((s) => {
+        doneSum += s.done;
+      });
+
+      document.getElementById("statPatientsCount").textContent = String(activeList.length);
+      document.getElementById("statTotalAppointments").textContent = String(appState.appointments.length);
+      document.getElementById("statDoneAppointments").textContent = String(doneSum);
+      document.getElementById("statHistoryCount").textContent = String(historyList.length);
+    }
+
+    function renderInputPanels() {
+      const isWeekly = appState.inputMode === "weekly";
+      const notepadPanel = document.getElementById("notepadPanel");
+      const weeklyPanel = document.getElementById("weeklyPanel");
+      const modeNotepadBtn = document.getElementById("modeNotepadBtn");
+      const modeWeeklyBtn = document.getElementById("modeWeeklyBtn");
+
+      if (notepadPanel) notepadPanel.classList.toggle("hidden", isWeekly);
+      if (weeklyPanel) weeklyPanel.classList.toggle("hidden", !isWeekly);
+
+      if (modeNotepadBtn && modeWeeklyBtn) {
+        modeNotepadBtn.className = !isWeekly
+          ? "rounded-lg bg-emerald-500 text-slate-950 font-bold px-3 py-1.5 text-xs transition cursor-pointer"
+          : "rounded-lg text-slate-300 hover:text-white font-semibold px-3 py-1.5 text-xs transition cursor-pointer";
+        modeWeeklyBtn.className = isWeekly
+          ? "rounded-lg bg-emerald-500 text-slate-950 font-bold px-3 py-1.5 text-xs transition cursor-pointer"
+          : "rounded-lg text-slate-300 hover:text-white font-semibold px-3 py-1.5 text-xs transition cursor-pointer";
+      }
+
+      const notepadArea = document.getElementById("notepadTextarea");
+      if (notepadArea && document.activeElement !== notepadArea) {
+        notepadArea.value = appState.notepadText || "";
+      }
+
+      const weekMondayInput = document.getElementById("weekMondayInput");
+      if (weekMondayInput && document.activeElement !== weekMondayInput) {
+        weekMondayInput.value = appState.weekMonday || getCurrentMondayFormatted();
+      }
+
+      const weeklyContainer = document.getElementById("weeklyDaysContainer");
+      if (weeklyContainer && isWeekly) {
+        const focusedIdx =
+          document.activeElement && document.activeElement.dataset.dayIdx !== undefined
+            ? Number(document.activeElement.dataset.dayIdx)
+            : null;
+
+        weeklyContainer.innerHTML = "";
+        for (const day of buildWeekDays(appState.weekMonday)) {
+          const card = document.createElement("div");
+          card.className = "rounded-xl bg-slate-950 border border-slate-800 p-3 space-y-2";
+
+          const header = document.createElement("div");
+          header.className = "flex items-center justify-between text-xs";
+          header.innerHTML = `
+            <span class="font-bold text-white">${escapeHtml(day.dayName)}</span>
+            <span class="font-mono-code text-sky-300">${escapeHtml(day.dateStr)}</span>
+          `;
+
+          const ta = document.createElement("textarea");
+          ta.rows = 3;
+          ta.dataset.dayIdx = String(day.index);
+          ta.placeholder = "npr. 8.30 Jela Sekulić";
+          ta.value = String(appState.weeklyDrafts[day.index] || "");
+          ta.className =
+            "w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono-code text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 resize-y";
+
+          ta.addEventListener("input", () => {
+            appState.weeklyDrafts[day.index] = ta.value;
+            saveState();
+          });
+
+          card.appendChild(header);
+          card.appendChild(ta);
+          weeklyContainer.appendChild(card);
+
+          if (focusedIdx === day.index) {
+            ta.focus();
+          }
+        }
+      }
+    }
+
+    function renderScheduleDateFilter() {
+      const filterEl = document.getElementById("scheduleDateFilter");
+      if (!filterEl) return;
+
+      const prevValue = filterEl.value || "all";
+      const dateEntries = new Map();
+      for (const a of appState.appointments) {
+        const info = parseDateInfo(a.date);
+        dateEntries.set(info.formatted, info.timestamp);
+      }
+
+      const sortedDates = Array.from(dateEntries.entries())
+        .sort((a, b) => a[1] - b[1])
+        .map(([d]) => d);
+
+      filterEl.innerHTML = `<option value="all">Svi datumi</option>`;
+      for (const d of sortedDates) {
+        const opt = document.createElement("option");
+        opt.value = d;
+        opt.textContent = d;
+        filterEl.appendChild(opt);
+      }
+
+      filterEl.value = prevValue === "all" || sortedDates.includes(prevValue) ? prevValue : "all";
+    }
+
+    function toggleAppointmentDone(apptId, isDone) {
+      const appt = appState.appointments.find((a) => a.id === apptId);
+      if (!appt) return;
+      appt.done = Boolean(isDone);
+      saveState();
+      renderAll();
+    }
+
+    function deleteAppointmentById(apptId) {
+      const idx = appState.appointments.findIndex((a) => a.id === apptId);
+      if (idx === -1) return;
+      const removed = appState.appointments[idx];
+      appState.appointments.splice(idx, 1);
+      saveState();
+      renderAll();
+      showToast(`Obrisan termin: ${removed.patientLabel} (${removed.date})`);
+    }
+
+    function renderScheduleByDate() {
+      renderScheduleDateFilter();
+      const container = document.getElementById("scheduleByDateContainer");
+      if (!container) return;
+
+      const selectedDate = document.getElementById("scheduleDateFilter")?.value || "all";
+      const searchNorm = normalizeText(document.getElementById("scheduleSearchInput")?.value || "");
+      const patientById = new Map(appState.patients.map((p) => [p.id, p]));
+
+      const filtered = appState.appointments.filter((a) => {
+        const fmtDate = parseDateInfo(a.date).formatted;
+        if (selectedDate !== "all" && fmtDate !== selectedDate) return false;
+        if (searchNorm) {
+          const pat = patientById.get(a.patientId);
+          const hay = normalizeText(
+            `${a.patientLabel || ""} ${pat ? pat.name : ""} ${fmtDate} ${a.time || ""} ${a.note || ""}`
+          );
+          if (!hay.includes(searchNorm)) return false;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="rounded-2xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-400">
+            Trenutačno nema upisanih termina. Upiši raspored u Notepad ili tjedni unos lijevo.
+          </div>
+        `;
+        return;
+      }
+
+      const groups = new Map();
+      for (const a of filtered) {
+        const info = parseDateInfo(a.date);
+        if (!groups.has(info.formatted)) {
+          groups.set(info.formatted, {
+            dateLabel: info.formatted,
+            timestamp: info.timestamp,
+            items: []
+          });
+        }
+        groups.get(info.formatted).items.push(a);
+      }
+
+      const sortedGroups = Array.from(groups.values()).sort((a, b) => a.timestamp - b.timestamp);
+      container.innerHTML = "";
+
+      for (const grp of sortedGroups) {
+        grp.items.sort((a, b) => String(a.time || "99:99").localeCompare(String(b.time || "99:99")));
+        const doneCount = grp.items.filter((x) => x.done).length;
+
+        const card = document.createElement("div");
+        card.className = "rounded-2xl bg-slate-950 border border-slate-800 p-4 space-y-2.5";
+
+        const header = document.createElement("div");
+        header.className = "flex items-center justify-between gap-2 border-b border-slate-800 pb-2";
+        header.innerHTML = `
+          <span class="text-sm sm:text-base font-extrabold text-white font-mono-code">${escapeHtml(grp.dateLabel)}</span>
+          <span class="text-xs text-slate-400">
+            Odrađeno: <strong class="text-emerald-400">${doneCount}</strong> / ${grp.items.length}
+          </span>
+        `;
+
+        const list = document.createElement("div");
+        list.className = "space-y-2";
+
+        for (const a of grp.items) {
+          const pat = patientById.get(a.patientId);
+          const displayName = pat ? pat.name : a.patientLabel || "Pacijent";
+
+          const row = document.createElement("div");
+          row.className = a.done
+            ? "flex items-center justify-between gap-3 rounded-xl bg-emerald-950/30 border border-emerald-700/40 px-3.5 py-2.5"
+            : "flex items-center justify-between gap-3 rounded-xl bg-slate-900 border border-slate-800 px-3.5 py-2.5";
+
+          const label = document.createElement("label");
+          label.className = "flex items-center gap-3 min-w-0 flex-1 cursor-pointer";
+
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = Boolean(a.done);
+          cb.ariaLabel = `Odrađeno za ${displayName}`;
+          cb.className = "done-checkbox";
+          cb.addEventListener("change", () => toggleAppointmentDone(a.id, cb.checked));
+
+          const infoDiv = document.createElement("div");
+          infoDiv.className = "min-w-0 flex-1";
+          const tourBadge =
+            pat && pat.cycleNumber > 1
+              ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">${escapeHtml(pat.tourLabel || `Tura ${pat.cycleNumber}`)}</span>`
+              : "";
+          infoDiv.innerHTML = `
+            <div class="flex flex-wrap items-center gap-2">
+              ${
+                a.time
+                  ? `<span class="text-xs font-mono-code font-bold px-2 py-0.5 rounded-md bg-slate-800 text-sky-300">${escapeHtml(a.time)}</span>`
+                  : ""
+              }
+              <button
+                type="button"
+                class="text-sm font-bold text-left ${
+                  a.done ? "line-through text-emerald-200" : "text-white hover:text-emerald-300"
+                } transition cursor-pointer"
+              >
+                ${escapeHtml(displayName)}
+              </button>
+              ${tourBadge}
+              ${
+                a.done
+                  ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Odrađeno</span>`
+                  : ""
+              }
+              ${
+                pat && pat.archived
+                  ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">U povijesti</span>`
+                  : ""
+              }
+            </div>
+            ${a.note ? `<p class="text-xs text-slate-400 mt-0.5 truncate">${escapeHtml(a.note)}</p>` : ""}
+          `;
+
+          infoDiv.querySelector("button")?.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (pat && pat.archived) {
+              document.getElementById("historySectionHeading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            } else {
+              appState.activePatientTabId = a.patientId;
+              saveState();
+              renderPatientTabs();
+              document.getElementById("patientTabsHeading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          });
+
+          label.appendChild(cb);
+          label.appendChild(infoDiv);
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.textContent = "Obriši";
+          delBtn.className =
+            "rounded-lg bg-slate-800 hover:bg-rose-900/70 border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:text-rose-200 transition cursor-pointer shrink-0";
+          delBtn.addEventListener("click", () => deleteAppointmentById(a.id));
+
+          row.appendChild(label);
+          row.appendChild(delBtn);
+          list.appendChild(row);
+        }
+
+        card.appendChild(header);
+        card.appendChild(list);
+        container.appendChild(card);
+      }
+    }
+
+    function renderPatientTabs() {
+      const tabsBar = document.getElementById("patientTabsBar");
+      const panel = document.getElementById("activePatientTabPanel");
+      if (!tabsBar || !panel) return;
+
+      const filterNorm = normalizeText(document.getElementById("patientTabFilterInput")?.value || "");
+      const statsMap = computeStatsByPatient();
+
+      const visiblePatients = getActivePatients().filter((p) => {
+        if (!filterNorm) return true;
+        return normalizeText(p.name).includes(filterNorm);
+      });
+
+      if (visiblePatients.length === 0) {
+        tabsBar.innerHTML = "";
+        panel.innerHTML = `
+          <div class="rounded-2xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-400">
+            Nema aktivnih pacijenata za prikaz. Možeš pokrenuti novu turu u sekciji Povijest ili kliknuti "Učitaj početne pacijente".
+          </div>
+        `;
+        return;
+      }
+
+      if (!visiblePatients.some((p) => p.id === appState.activePatientTabId)) {
+        appState.activePatientTabId = visiblePatients[0].id;
+      }
+
+      tabsBar.innerHTML = "";
+
+      for (const p of visiblePatients) {
+        const isActive = p.id === appState.activePatientTabId;
+        const st = statsMap.get(p.id) || { done: 0, total: 0 };
+        const limit = Math.max(1, Number(p.limit) || 1);
+        const tourTag = p.cycleNumber > 1 ? ` · ${p.tourLabel || `Tura ${p.cycleNumber}`}` : "";
+
+        const tabBtn = document.createElement("button");
+        tabBtn.type = "button";
+        tabBtn.role = "tab";
+        tabBtn.setAttribute("aria-selected", String(isActive));
+        tabBtn.className = isActive
+          ? "inline-flex items-center gap-2 rounded-xl bg-emerald-500 text-slate-950 font-extrabold px-4 py-2.5 text-xs sm:text-sm whitespace-nowrap shrink-0 shadow transition cursor-pointer"
+          : "inline-flex items-center gap-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-200 border border-slate-800 font-semibold px-4 py-2.5 text-xs sm:text-sm whitespace-nowrap shrink-0 transition cursor-pointer";
+
+        tabBtn.innerHTML = `
+          <span>${escapeHtml(p.name)}${escapeHtml(tourTag)}</span>
+          <span class="${
+            isActive
+              ? "rounded-md bg-slate-950/20 px-1.5 py-0.5 text-[11px] font-mono-code font-bold text-slate-950"
+              : "rounded-md bg-slate-900 px-1.5 py-0.5 text-[11px] font-mono-code text-emerald-300"
+          }">(${st.done}/${limit})</span>
+        `;
+
+        tabBtn.addEventListener("click", () => {
+          appState.activePatientTabId = p.id;
+          saveState();
+          renderPatientTabs();
+        });
+
+        tabsBar.appendChild(tabBtn);
+      }
+
+      const activePatient =
+        visiblePatients.find((p) => p.id === appState.activePatientTabId) || visiblePatients[0];
+      const st = statsMap.get(activePatient.id) || { done: 0, total: 0 };
+      const limit = Math.max(1, Number(activePatient.limit) || 1);
+      const remaining = limit - st.done;
+      const pct = Math.min(100, Math.max(0, Math.round((st.done / limit) * 100)));
+
+      const patientAppts = appState.appointments
+        .filter((a) => a.patientId === activePatient.id)
+        .slice()
+        .sort((a, b) => parseDateInfo(a.date).timestamp - parseDateInfo(b.date).timestamp);
+
+      panel.innerHTML = "";
+
+      const card = document.createElement("div");
+      card.className = "rounded-2xl bg-slate-950 border border-slate-800 p-4 sm:p-6 space-y-5";
+
+      const header = document.createElement("div");
+      header.className = "flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4";
+      header.innerHTML = `
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-xl font-extrabold text-white">${escapeHtml(activePatient.name)}</h3>
+            <span class="rounded-full bg-sky-500/15 border border-sky-400/40 px-2.5 py-0.5 text-xs font-bold text-sky-300">
+              ${escapeHtml(activePatient.tourLabel || `Tura ${activePatient.cycleNumber || 1}`)}
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-400">
+            Odrađeno: <strong class="text-emerald-400">${st.done}</strong> / <strong class="text-white">${limit}</strong>
+            · Preostalo: <strong class="${remaining <= 0 ? "text-rose-300" : remaining <= 10 ? "text-amber-300" : "text-sky-300"}">${remaining}</strong>
+            · Svi termini: <strong class="text-slate-200">${st.total}</strong>
+            · Uputnica izdana: <strong class="text-slate-200 font-mono-code">${escapeHtml(activePatient.expiresAt || DEFAULT_EXPIRY)}</strong>
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="text-xs font-semibold text-slate-400">Limit:</label>
+          <input
+            type="number"
+            min="1"
+            max="500"
+            value="${limit}"
+            class="tab-limit-input w-20 rounded-xl bg-slate-900 border border-slate-700 px-2.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+          />
+          <label class="text-xs font-semibold text-slate-400">Uputnica izdana:</label>
+          <input
+            type="text"
+            value="${escapeHtml(activePatient.expiresAt || DEFAULT_EXPIRY)}"
+            class="tab-expiry-input w-32 rounded-xl bg-slate-900 border border-slate-700 px-2.5 py-2 text-sm font-mono-code text-white focus:outline-none focus:border-emerald-500"
+          />
+          <button
+            type="button"
+            class="tab-save-btn rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-4 py-2 text-xs sm:text-sm transition cursor-pointer"
+          >
+            Spremi
+          </button>
+        </div>
+      `;
+
+      header.querySelector(".tab-save-btn")?.addEventListener("click", () => {
+        const nextLimit = Math.max(1, Number(header.querySelector(".tab-limit-input").value) || limit);
+        const nextExpiry = header.querySelector(".tab-expiry-input").value.trim() || DEFAULT_EXPIRY;
+        activePatient.limit = nextLimit;
+        activePatient.expiresAt = nextExpiry;
+        saveState();
+        renderAll();
+        showToast(`Spremljeno za ${activePatient.name}: limit ${nextLimit}, uputnica izdana ${nextExpiry}`);
+      });
+
+      const progressWrap = document.createElement("div");
+      progressWrap.className = "space-y-1.5";
+      progressWrap.innerHTML = `
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>Iskorištenost dolazaka</span>
+          <span class="font-mono-code font-bold text-slate-200">${pct}%</span>
+        </div>
+        <div class="w-full h-3 rounded-full bg-slate-800 overflow-hidden">
+          <div class="h-full ${remaining <= 0 ? "bg-rose-500" : remaining <= 10 ? "bg-amber-400" : "bg-emerald-500"} transition-all" style="width:${pct}%"></div>
+        </div>
+      `;
+
+      const listWrap = document.createElement("div");
+      listWrap.className = "space-y-2";
+
+      if (patientAppts.length === 0) {
+        listWrap.innerHTML = `
+          <div class="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs sm:text-sm text-slate-500">
+            Ovaj pacijent zasad nema upisanih termina. Dodaj termin kroz Notepad ili tjedni unos.
+          </div>
+        `;
+      } else {
+        for (const a of patientAppts) {
+          const row = document.createElement("div");
+          row.className = a.done
+            ? "flex items-center justify-between gap-3 rounded-xl bg-emerald-950/30 border border-emerald-700/40 px-3.5 py-2.5"
+            : "flex items-center justify-between gap-3 rounded-xl bg-slate-900 border border-slate-800 px-3.5 py-2.5";
+
+          const lbl = document.createElement("label");
+          lbl.className = "flex items-center gap-3 min-w-0 flex-1 cursor-pointer";
+
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = Boolean(a.done);
+          cb.className = "done-checkbox";
+          cb.addEventListener("change", () => toggleAppointmentDone(a.id, cb.checked));
+
+          const txt = document.createElement("span");
+          txt.className = `text-xs sm:text-sm truncate ${
+            a.done ? "line-through text-emerald-200" : "text-slate-100"
+          }`;
+          const tPart = a.time ? ` · ${a.time}` : "";
+          const nPart = a.note ? ` — ${a.note}` : "";
+          txt.textContent = `${parseDateInfo(a.date).formatted}${tPart}${nPart}`;
+
+          lbl.appendChild(cb);
+          lbl.appendChild(txt);
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.textContent = "Obriši";
+          delBtn.className =
+            "rounded-lg bg-slate-800 hover:bg-rose-900/70 border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:text-rose-200 transition cursor-pointer shrink-0";
+          delBtn.addEventListener("click", () => deleteAppointmentById(a.id));
+
+          row.appendChild(lbl);
+          row.appendChild(delBtn);
+          listWrap.appendChild(row);
+        }
+      }
+
+      card.appendChild(header);
+      card.appendChild(progressWrap);
+      card.appendChild(listWrap);
+      panel.appendChild(card);
+    }
+
+    function renderHistorySection() {
+      const container = document.getElementById("historyListContainer");
+      const badge = document.getElementById("historyBadgeCount");
+      if (!container) return;
+
+      const historyPatients = getHistoryPatients();
+      if (badge) {
+        badge.textContent = String(historyPatients.length);
+      }
+
+      const searchNorm = normalizeText(document.getElementById("historySearchInput")?.value || "");
+      const filtered = historyPatients.filter((p) => {
+        if (!searchNorm) return true;
+        return normalizeText(
+          `${p.name} ${p.tourLabel || ""} ${p.historyReason || ""} ${p.expiresAt || ""} ${p.archivedAt || ""}`
+        ).includes(searchNorm);
+      });
+
+      if (historyPatients.length === 0) {
+        container.innerHTML = `
+          <div class="rounded-xl border border-dashed border-slate-800 bg-slate-950 p-5 text-center text-xs sm:text-sm text-slate-400">
+            Povijest je trenutačno prazna. Kad pacijent ima crveno upozorenje, označi checkbox "Premjesti u povijest" da ga spremiš ovdje.
+          </div>
+        `;
+        return;
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="rounded-xl border border-dashed border-slate-800 bg-slate-950 p-5 text-center text-xs sm:text-sm text-slate-400">
+            Nema završenih pacijenata koji odgovaraju pretraživanju.
+          </div>
+        `;
+        return;
+      }
+
+      const statsMap = computeStatsByPatient();
+      container.innerHTML = "";
+
+      for (const p of filtered) {
+        const st = statsMap.get(p.id) || { done: 0, total: 0 };
+        const limit = Math.max(1, Number(p.limit) || 1);
+        const hasActiveAlready = Boolean(findActivePatientByQuery(p.name));
+
+        const row = document.createElement("div");
+        row.className =
+          "flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3.5";
+
+        const info = document.createElement("div");
+        info.className = "space-y-1 min-w-0";
+        info.innerHTML = `
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-sm sm:text-base font-bold text-white">${escapeHtml(p.name)}</span>
+            <span class="rounded-md bg-slate-800 border border-slate-700 px-2 py-0.5 text-[11px] font-bold text-slate-300">
+              ${escapeHtml(p.tourLabel || `Tura ${p.cycleNumber || 1}`)}
+            </span>
+            <span class="rounded-md bg-rose-500/20 border border-rose-500/40 px-2 py-0.5 text-[11px] font-bold text-rose-200">
+              ${escapeHtml(p.historyReason || "Završeno")}
+            </span>
+            ${
+              hasActiveAlready
+                ? `<span class="rounded-md bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-[11px] font-bold text-emerald-300">Aktivna nova tura</span>`
+                : ""
+            }
+          </div>
+          <p class="text-xs text-slate-400">
+            Dolasci završenog ciklusa: <strong class="text-emerald-400">${st.done}</strong> / <strong class="text-slate-200">${limit}</strong>
+            · Uputnica izdana: <strong class="text-slate-200 font-mono-code">${escapeHtml(p.expiresAt || DEFAULT_EXPIRY)}</strong>
+            ${p.archivedAt ? ` · Premješteno: <span class="font-mono-code text-slate-300">${escapeHtml(p.archivedAt)}</span>` : ""}
+          </p>
+        `;
+
+        const actionWrap = document.createElement("div");
+        actionWrap.className = "flex flex-wrap items-center gap-2.5 shrink-0";
+
+        const newTourBtn = document.createElement("button");
+        newTourBtn.type = "button";
+        newTourBtn.textContent = "+ Nova tura terapija";
+        newTourBtn.className =
+          "rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-3.5 py-2 text-xs transition cursor-pointer shadow";
+        newTourBtn.addEventListener("click", () => openNewCycleFormForPatient(p));
+
+        const restoreBtn = document.createElement("button");
+        restoreBtn.type = "button";
+        restoreBtn.textContent = "Vrati u aktivne";
+        restoreBtn.className =
+          "rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-300 hover:text-white transition cursor-pointer";
+        restoreBtn.addEventListener("click", () => restorePatientFromHistory(p.id));
+
+        actionWrap.appendChild(newTourBtn);
+        actionWrap.appendChild(restoreBtn);
+
+        row.appendChild(info);
+        row.appendChild(actionWrap);
+        container.appendChild(row);
+      }
+    }
+
+    function buildSampleJsonString() {
+      const today = getTodayFormatted();
+      return JSON.stringify(
+        {
+          patients: [
+            { id: "sample-1", name: "Jela Sekulić", limit: 30, expiresAt: DEFAULT_EXPIRY, cycleNumber: 1, tourLabel: "Tura 1", archived: false },
+            { id: "sample-2", name: "Tomislava Ožbolt", limit: 45, expiresAt: DEFAULT_EXPIRY, cycleNumber: 1, tourLabel: "Tura 1", archived: false }
+          ],
+          appointments: [
+            { id: "sample-a1", date: today, time: "08:00", patientLabel: "Tomislava Ožbolt", note: "", done: false }
+          ]
+        },
+        null,
+        2
+      );
+    }
+
+    /**
+     * Tolerantno uvozi JSON string, spaja nedostajuće početne pacijente bez gubitka postojećih podataka
+     * i prikazuje jasnu dijagnostiku ako sintaksa nije valjana.
+     */
+    function importJsonString(rawJsonText) {
+      const parsedResult = resilientJsonParse(rawJsonText);
+      if (!parsedResult.ok) {
+        showJsonRecoveryTools(parsedResult.error);
+        showToast(parsedResult.error, true);
+        return false;
+      }
+
+      const validated = buildValidatedStateFromObject(parsedResult.data) || {
+        inputMode: "notepad",
+        weekMonday: getCurrentMondayFormatted(),
+        weeklyDrafts: { 0: "", 1: "", 2: "", 3: "", 4: "", 5: "", 6: "" },
+        notepadText: typeof parsedResult.data === "string" ? parsedResult.data : "",
+        activePatientTabId: "",
+        popupMutedUntil: 0,
+        patients: [],
+        appointments: []
+      };
+
+      const existingNamesNorm = new Set(validated.patients.map((p) => normalizeText(p.name)));
+      const existingIds = new Set(validated.patients.map((p) => p.id));
+      for (const preset of INITIAL_PATIENTS_CATALOG) {
+        if (!existingIds.has(preset.id) && !existingNamesNorm.has(normalizeText(preset.name))) {
+          validated.patients.push(
+            normalizePatientRecord({
+              id: preset.id,
+              name: preset.name,
+              limit: preset.limit,
+              expiresAt: preset.expiresAt,
+              cycleNumber: 1,
+              archived: false
+            })
+          );
+        }
+      }
+
+      appState = validated;
+      hideJsonRecoveryTools();
+      saveState();
+      renderAll();
+      showToast(
+        `Uspješno učitano: ${appState.patients.length} pacijenata i ${appState.appointments.length} termina.`
+      );
+      return true;
+    }
+
+    function renderAll() {
+      renderAlertsSection();
+      renderSummaryCards();
+      renderInputPanels();
+      renderScheduleByDate();
+      renderPatientTabs();
+      renderHistorySection();
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      if (!Array.isArray(appState.patients) || appState.patients.length === 0) {
+        seedInitialPatients(false);
+      }
+
+      const notepadBaseDateInput = document.getElementById("notepadBaseDateInput");
+      if (notepadBaseDateInput && !notepadBaseDateInput.value) {
+        notepadBaseDateInput.value = getTodayFormatted();
+      }
+
+      document.getElementById("openPopupManuallyBtn")?.addEventListener("click", () => openAlertsPopup(true));
+      document.getElementById("triggerPopupNowBtn")?.addEventListener("click", () => openAlertsPopup(true));
+      document.getElementById("closePopupBtn")?.addEventListener("click", closeAlertsPopup);
+      document.getElementById("acknowledgePopupBtn")?.addEventListener("click", closeAlertsPopup);
+
+      document.getElementById("mutePopup24hBtn")?.addEventListener("click", () => {
+        appState.popupMutedUntil = Date.now() + 24 * 60 * 60 * 1000;
+        saveState();
+        closeAlertsPopup();
+        showToast("Automatski pop-up utišan na 24 sata.");
+      });
+
+      document.getElementById("headerSeedPatientsBtn")?.addEventListener("click", () => seedInitialPatients(true));
+      document.getElementById("bannerLoadInitialBtn")?.addEventListener("click", () => seedInitialPatients(true));
+      document.getElementById("loadInitialPatientsFromModalBtn")?.addEventListener("click", () => {
+        seedInitialPatients(true);
+        document.getElementById("pasteJsonModal")?.classList.add("hidden");
+        document.getElementById("pasteJsonModal")?.classList.remove("flex");
+      });
+
+      const applyQuickSample = () => {
+        const currentTa = document.getElementById("pasteJsonTextarea");
+        const existingText = currentTa ? currentTa.value.trim() : "";
+        if (existingText) {
+          const parsedExisting = resilientJsonParse(existingText);
+          if (parsedExisting.ok) {
+            importJsonString(existingText);
+            currentTa.value = "";
+            document.getElementById("pasteJsonModal")?.classList.add("hidden");
+            document.getElementById("pasteJsonModal")?.classList.remove("flex");
+            return;
+          }
+        }
+        const sample = buildSampleJsonString();
+        if (currentTa) currentTa.value = sample;
+        importJsonString(sample);
+        document.getElementById("pasteJsonModal")?.classList.add("hidden");
+        document.getElementById("pasteJsonModal")?.classList.remove("flex");
+      };
+
+      document.getElementById("fillSampleJsonBtn")?.addEventListener("click", () => {
+        const ta = document.getElementById("pasteJsonTextarea");
+        if (ta) ta.value = buildSampleJsonString();
+        hideJsonRecoveryTools();
+      });
+
+      document.getElementById("quickFixAndLoadSampleBtn")?.addEventListener("click", applyQuickSample);
+      document.getElementById("bannerQuickSampleBtn")?.addEventListener("click", applyQuickSample);
+
+      document.getElementById("modeNotepadBtn")?.addEventListener("click", () => {
+        appState.inputMode = "notepad";
+        saveState();
+        renderInputPanels();
+      });
+
+      document.getElementById("modeWeeklyBtn")?.addEventListener("click", () => {
+        appState.inputMode = "weekly";
+        saveState();
+        renderInputPanels();
+      });
+
+      document.getElementById("notepadTextarea")?.addEventListener("input", (e) => {
+        appState.notepadText = e.target.value;
+        saveState();
+      });
+
+      document.getElementById("insertExampleBtn")?.addEventListener("click", () => {
+        const d1 = getTodayFormatted();
+        const d2 = shiftDateByDays(d1, 1);
+        appState.notepadText = `# ${d1}\n8 ozbolt\n8.30 miksik\n11 ~~Mario Jelusi~~\n\n# ${d2}\n10.20 ~~Antonia Starcevic~~\n3.15 Jela Sekulic`;
+        saveState();
+        renderInputPanels();
+        showToast("Ubačen primjer Notepad rasporeda.");
+      });
+
+      document.getElementById("clearNotepadBtn")?.addEventListener("click", () => {
+        appState.notepadText = "";
+        saveState();
+        renderInputPanels();
+        showToast("Notepad tekst je očišćen.");
+      });
+
+      document.getElementById("applyNotepadBtn")?.addEventListener("click", applyNotepadToSchedule);
+
+      const weekMondayInput = document.getElementById("weekMondayInput");
+      weekMondayInput?.addEventListener("change", () => {
+        const info = parseDateInfo(weekMondayInput.value);
+        if (info.valid) {
+          appState.weekMonday = info.formatted;
+          saveState();
+          renderInputPanels();
+        } else {
+          weekMondayInput.value = appState.weekMonday;
+          showToast("Unesi datum u obliku DD.MM.YYYY.", true);
+        }
+      });
+
+      document.getElementById("prevWeekBtn")?.addEventListener("click", () => {
+        appState.weekMonday = shiftDateByDays(appState.weekMonday, -7);
+        saveState();
+        renderInputPanels();
+      });
+
+      document.getElementById("nextWeekBtn")?.addEventListener("click", () => {
+        appState.weekMonday = shiftDateByDays(appState.weekMonday, 7);
+        saveState();
+        renderInputPanels();
+      });
+
+      document.getElementById("applyWeeklyBtn")?.addEventListener("click", applyWeeklyToSchedule);
+
+      document.getElementById("scheduleDateFilter")?.addEventListener("change", renderScheduleByDate);
+      document.getElementById("scheduleSearchInput")?.addEventListener("input", renderScheduleByDate);
+      document.getElementById("patientTabFilterInput")?.addEventListener("input", renderPatientTabs);
+      document.getElementById("historySearchInput")?.addEventListener("input", renderHistorySection);
+
+      document.getElementById("cancelNewCycleBtn")?.addEventListener("click", () => {
+        document.getElementById("newCycleForm")?.classList.add("hidden");
+      });
+
+      document.getElementById("newCycleForm")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const nameVal = document.getElementById("newCyclePatientNameInput").value.trim();
+        const tourVal = document.getElementById("newCycleTourLabelInput").value.trim();
+        const limitVal = Math.max(1, Number(document.getElementById("newCycleLimitInput").value) || 45);
+        const expiryVal = document.getElementById("newCycleExpiryInput").value.trim() || DEFAULT_EXPIRY;
+
+        document.getElementById("newCycleForm")?.classList.add("hidden");
+        startNewCycleFromHistory({
+          patientName: nameVal,
+          tourLabel: tourVal,
+          limit: limitVal,
+          expiresAt: expiryVal
+        });
+      });
+
+      document.getElementById("toggleAddPatientFormBtn")?.addEventListener("click", () => {
+        const form = document.getElementById("newPatientForm");
+        form?.classList.toggle("hidden");
+      });
+
+      document.getElementById("newPatientForm")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const nameVal = document.getElementById("newPatientNameInput").value.trim();
+        const limitVal = Math.max(1, Number(document.getElementById("newPatientLimitInput").value) || 45);
+        const expiryVal = document.getElementById("newPatientExpiryInput").value.trim() || DEFAULT_EXPIRY;
+
+        if (!nameVal) {
+          showToast("Upiši ime i prezime novog pacijenta.", true);
+          return;
+        }
+
+        const existingActive = findActivePatientByQuery(nameVal);
+        if (existingActive) {
+          appState.activePatientTabId = existingActive.id;
+          saveState();
+          renderAll();
+          showToast(`Pacijent ${existingActive.name} već ima aktivan tab.`);
+          return;
+        }
+
+        const nextCycle = getNextCycleNumberForName(nameVal);
+        const newPatient = normalizePatientRecord({
+          id: "pat-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+          name: formatDisplayName(nameVal),
+          limit: limitVal,
+          expiresAt: expiryVal,
+          cycleNumber: nextCycle,
+          tourLabel: `Tura ${nextCycle}`,
+          archived: false
+        });
+        appState.patients.push(newPatient);
+        appState.activePatientTabId = newPatient.id;
+        saveState();
+        document.getElementById("newPatientNameInput").value = "";
+        document.getElementById("newPatientForm")?.classList.add("hidden");
+        renderAll();
+        showToast(`Dodan pacijent: ${newPatient.name} (${newPatient.tourLabel}, limit ${newPatient.limit}).`);
+      });
+
+      document.getElementById("exportJsonBtn")?.addEventListener("click", () => {
+        try {
+          const jsonStr = JSON.stringify(appState, null, 2);
+          const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `evidencija-dolazaka-${getTodayFormatted()}.json`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast("JSON sigurnosna kopija je preuzeta.");
+        } catch (_) {
+          showToast("Greška pri izvozu JSON datoteke.", true);
+        }
+      });
+
+      document.getElementById("importJsonInput")?.addEventListener("change", (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          importJsonString(String(reader.result || ""));
+          e.target.value = "";
+        };
+        reader.onerror = () => {
+          const msg = "Preglednik nije mogao pročitati odabranu datoteku. Koristi 'Zalijepi JSON'.";
+          showJsonRecoveryTools(msg);
+          showToast(msg, true);
+          e.target.value = "";
+        };
+        reader.readAsText(file, "utf-8");
+      });
+
+      const pasteModal = document.getElementById("pasteJsonModal");
+      const openPasteModal = () => {
+        if (!pasteModal) return;
+        pasteModal.classList.remove("hidden");
+        pasteModal.classList.add("flex");
+        document.getElementById("pasteJsonTextarea")?.focus();
+      };
+      const closePasteModal = () => {
+        pasteModal?.classList.add("hidden");
+        pasteModal?.classList.remove("flex");
+      };
+
+      document.getElementById("openPasteJsonBtn")?.addEventListener("click", openPasteModal);
+      document.getElementById("bannerOpenPasteBtn")?.addEventListener("click", openPasteModal);
+      document.getElementById("closePasteJsonBtn")?.addEventListener("click", closePasteModal);
+      document.getElementById("cancelPasteJsonBtn")?.addEventListener("click", closePasteModal);
+
+      document.getElementById("applyPasteJsonBtn")?.addEventListener("click", () => {
+        const raw = document.getElementById("pasteJsonTextarea")?.value || "";
+        if (importJsonString(raw)) {
+          document.getElementById("pasteJsonTextarea").value = "";
+          closePasteModal();
+        }
+      });
+
+      saveState();
+      renderAll();
+      openAlertsPopup(false);
+    });
+  </script>
+</body>
+</html>
